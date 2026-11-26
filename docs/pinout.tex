@@ -1,0 +1,81 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage[table]{xcolor}
+
+\newcommand{\spare}{\textbf{Spare}}
+\newcommand{\ra}{$\rightarrow$}
+\newcommand{\iic}{I\textsuperscript{2}C}
+
+\title{TACHYON Dragster --- Pin Map}
+\author{}
+\date{Firmware v2: MOSFET motor drivers + SD card logging}
+
+\begin{document}
+\maketitle
+
+\section*{Pin assignment}
+
+\renewcommand{\arraystretch}{1.25}
+\rowcolors{2}{gray!10}{white}
+\begin{tabularx}{\textwidth}{@{} l l >{\raggedright\arraybackslash}p{4.6cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\rowcolor{white}
+\textbf{Uno pin} & \textbf{Chip pin} & \textbf{Function} & \textbf{Notes} \\
+\midrule
+D0    & PD0 (RXD)   & USB serial RX                  & Programming over USB and the Serial Monitor. Keep free. \\
+D1    & PD1 (TXD)   & USB serial TX                  & Same as D0. \\
+D2    & PD2 (INT0)  & M1 encoder A (C1)              & Needs an external interrupt pin. \\
+D3    & PD3 (INT1)  & M2 encoder A (C1)              & Needs an external interrupt pin. \\
+D4    & PD4         & Button                         & To GND, internal pull-up. \\
+D5    & PD5 (OC0B)  & \spare                         & PWM-capable. \\
+D6    & PD6 (OC0A)  & \spare                         & Was the pot-controlled PWM output. \\
+D7    & PD7         & 1\,Hz blinking LED             & Minimum project requirement. \\
+D8    & PB0         & SD card CS                     & 10\,k pull-up so the card stays off during ICSP programming. \\
+D9    & PB1 (OC1A)  & M1 PWM \ra{} NPN base          & Timer1; counts as the PWM requirement. 10\,k to +5\,V stops the boot spin. \\
+D10   & PB2 (OC1B)  & M2 PWM \ra{} NPN base          & Same as D9. Also SPI SS: must stay an output for SPI master mode (it does). \\
+D11   & PB3 (MOSI)  & SD MOSI + ICSP MOSI            & Shared, which is fine. \\
+D12   & PB4 (MISO)  & SD MISO + ICSP MISO            & Shared, which is fine. \\
+D13   & PB5 (SCK)   & SD SCK + ICSP SCK              & On-board LED flickers during SD writes; harmless. \\
+A0    & PC0 (ADC0)  & \spare                         & Was the pot. \\
+A1    & PC1 (ADC1)  & TEMT6000 light sensor          & Start light. \\
+A2    & PC2         & M1 encoder B (C2)              & Moved from D12. \\
+A3    & PC3         & M2 encoder B (C2)              & Moved from D11. \\
+A4    & PC4 (SDA)   & MPU6050 SDA                    & \iic. \\
+A5    & PC5 (SCL)   & MPU6050 SCL                    & \iic. \\
+RESET & PC6         & ICSP reset                     & ICSP header pin 5. \\
+---   & PB6 / PB7   & 16\,MHz crystal                & Bare chip on the PCB only. Not usable as I/O. \\
+A6 / A7 & ADC6 / ADC7 & \spare{} (analog input only) & Only on the ATmega328P-A (TQFP). The Uno's DIP chip does not have them. \\
+\bottomrule
+\end{tabularx}
+
+\section*{ICSP header}
+
+\rowcolors{2}{gray!10}{white}
+\begin{tabular}{@{} c l c l @{}}
+\toprule
+\rowcolor{white}
+\textbf{Pin} & \textbf{Signal} & \textbf{Pin} & \textbf{Signal} \\
+\midrule
+1 & MISO (D12) & 2 & VCC (+5\,V) \\
+3 & SCK (D13)  & 4 & MOSI (D11) \\
+5 & RESET      & 6 & GND \\
+\bottomrule
+\end{tabular}
+
+\section*{Notes}
+
+\begin{itemize}
+  \item \textbf{Spare pins:} D5, D6, A0, and A6/A7 on the TQFP chip. The MPU6050 INT line, if ever needed, can go on D5 through a pin-change interrupt.
+  \item \textbf{Encoder B:} the wires move from D12/D11 to A2/A3. In the firmware, read them from \texttt{PINC} bits \texttt{PC2} / \texttt{PC3}.
+  \item \textbf{SD module:} powered from +5\,V. Use a module with an on-board 3.3\,V regulator and level shifter, not a bare card socket.
+  \item \textbf{Logging:} do not write to the SD card during the launch. Buffer the run in RAM and write it out after the run.
+  \item \textbf{Motor drivers:} the single-NPN gate driver inverts (pin HIGH = motor OFF). The pins float during reset, so a 10\,k from D9 and D10 to +5\,V keeps the motors off while the board boots.
+\end{itemize}
+
+\end{document}
