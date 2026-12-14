@@ -1,5 +1,4 @@
 /*
-<<<<<<< HEAD
  * ============================================================
  * TACHYON - MOTOR + ENCODER CHARACTERISATION TEST
  *           2x BTS7960 (IBT-2) driver, 2x JGA25-371 500 rpm
@@ -71,51 +70,21 @@
  * The CSV blocks can be pasted into a spreadsheet. Save the
  * whole log in data/tests/.
  * ============================================================
-=======
- * TACHYON - SINGLE MOTOR TEST
- *
- * !! Lift the wheel off the ground before powering up !!
- *
- * Arduino Uno / ATmega328P @ 16 MHz. Results on serial, 115200 baud.
- *
- * Wiring (Uno pin / port / bare TQFP-32 pin)
- *   D9 / PB1 / pin 13 -> base resistor of the motor driver NPN
- *   D2 / PD2 / pin 32 <- encoder C1 (phase A)
- *   D3 / PD3 / pin 1  <- encoder C2 (phase B)
- *   D4 / PD4 / pin 2  <- start button, other side to GND
- *   D7 / PD7 / pin 11 -> LED + 220R to GND: on while the test runs
- *   Encoder VCC / GND -> 5 V / GND
- *
- * The NPN + MOSFET driver inverts: pin HIGH = motor OFF.
- *
- * What it does (after the button is pressed and released)
- *   1. Motor off: the wheel must stay still.
- *   2. PWM 25 / 50 / 75 / 100 %: prints the speed at each step,
- *      checks C2 counts the same as C1 and which way it turns.
- *   3. Motor off again: the wheel must coast to a stop.
->>>>>>> 0343d4bfb09718728dda1181372ea4ba23abb827
  */
 
 #define F_CPU 16000000UL
 
 #include <avr/io.h>
 #include <avr/interrupt.h>
-<<<<<<< HEAD
 #include <avr/pgmspace.h>
 #include <avr/wdt.h>
 #include <stdint.h>
-=======
-#include <util/delay.h>
-#include <stdio.h>
->>>>>>> 0343d4bfb09718728dda1181372ea4ba23abb827
 
-#define ENC_PPR 11UL    /* encoder pulses per motor-shaft revolution */
 
-static volatile uint32_t pulses_a = 0;      /* C1 rising edges */
-static volatile uint32_t pulses_b = 0;      /* C2 rising edges */
-static volatile uint32_t b_high_at_a = 0;   /* C1 rose while C2 was high */
+/* ============================================================
+ * SETTINGS
+ * ============================================================ */
 
-<<<<<<< HEAD
 /* Motor + wheel. The 500 rpm JGA25-371 is sold as 1:9.6 or 1:10.
  * Step 2 measures the real ratio, so this is only a starting
  * value and a sanity check. */
@@ -199,72 +168,108 @@ static volatile uint32_t b_high_at_a = 0;   /* C1 rose while C2 was high */
 static volatile uint32_t ms_ticks = 0;
 
 static void timer2_init(void)
-=======
-ISR(INT0_vect)
->>>>>>> 0343d4bfb09718728dda1181372ea4ba23abb827
 {
-    pulses_a++;
+    DDRD |= (1 << PD7);
 
-    /* Phase order: C2 already high when C1 rises = C2 leads */
-    if (PIND & (1 << PD3))
+    /* CTC, 16 MHz / 64 / 250 = 1 kHz; TCNT2 steps are 4 us */
+    TCCR2A = (1 << WGM21);
+    OCR2A = 249;
+    TCCR2B = (1 << CS22);
+    TIMSK2 = (1 << OCIE2A);
+}
+
+ISR(TIMER2_COMPA_vect)
+{
+    static uint16_t count = 0;
+
+    ms_ticks++;
+
+    if (++count >= 500)
     {
-        b_high_at_a++;
+        PIND = (1 << PD7);
+        count = 0;
     }
 }
 
-ISR(INT1_vect)
+static uint32_t millis(void)
 {
-    pulses_b++;
+    uint32_t t;
+    uint8_t sreg = SREG;
+
+    cli();
+    t = ms_ticks;
+    SREG = sreg;
+
+    return t;
+}
+
+/* Microseconds, 4 us resolution. Interrupts must be OFF. */
+static uint32_t micros_noint(void)
+{
+    uint32_t ms = ms_ticks;
+    uint8_t t = TCNT2;
+
+    /* Compare match happened but its ISR has not run yet */
+    if ((TIFR2 & (1 << OCF2A)) && t < 125)
+    {
+        ms++;
+    }
+
+    return ms * 1000UL + (uint32_t)t * 4UL;
 }
 
 
-/* ---------- serial (printf goes here) ---------- */
+/* ============================================================
+ * SERIAL OUTPUT
+ * ============================================================ */
 
-static int uart_putchar(char c, FILE *stream)
+static void uart_init(void)
 {
-    if (c == '\n')
-    {
-        uart_putchar('\r', stream);
-    }
+    /* 16 MHz / (8 * (16 + 1)) = 117647 baud (+2.1%) */
+    UCSR0A = (1 << U2X0);
+    UBRR0 = 16;
+    UCSR0B = (1 << TXEN0);
+    UCSR0C = (1 << UCSZ01) | (1 << UCSZ00);
+}
 
+static void uart_putc(char c)
+{
     while (!(UCSR0A & (1 << UDRE0)))
     {
         /* wait */
     }
 
     UDR0 = c;
-    return 0;
 }
 
-static FILE uart_out = FDEV_SETUP_STREAM(uart_putchar, NULL, _FDEV_SETUP_WRITE);
-
-static void uart_init(void)
+/* Prints a string stored in flash (PSTR / PGM_P). */
+static void print_P(PGM_P s)
 {
-    /* 16 MHz / (8 * (16 + 1)) = 117647 baud, close enough to 115200 */
-    UCSR0A = (1 << U2X0);
-    UBRR0 = 16;
-    UCSR0B = (1 << TXEN0);
-    UCSR0C = (1 << UCSZ01) | (1 << UCSZ00);
+    char c;
 
-    stdout = &uart_out;
+    while ((c = (char)pgm_read_byte(s++)) != '\0')
+    {
+        uart_putc(c);
+    }
 }
 
-
-/* ---------- motor (Timer1 PWM on D9) ---------- */
-
-static void motor_init(void)
+static void print_u32(uint32_t v)
 {
-    PORTB |= (1 << PB1);    /* HIGH = off, set BEFORE it becomes an output */
-    DDRB |= (1 << PB1);
+    char buf[10];
+    uint8_t i = 0;
 
-    /* 8-bit phase-correct PWM, 16 MHz / 64 / 510 = 490 Hz.
-     * Inverted output, so OCR1A is the motor duty: 0 = off, 255 = full. */
-    OCR1A = 0;
-    TCCR1A = (1 << COM1A1) | (1 << COM1A0) | (1 << WGM10);
-    TCCR1B = (1 << CS11) | (1 << CS10);
+    do
+    {
+        buf[i++] = (char)('0' + (v % 10));
+        v /= 10;
+    } while (v);
+
+    while (i)
+    {
+        uart_putc(buf[--i]);
+    }
 }
 
-<<<<<<< HEAD
 static void print_i32(int32_t v)
 {
     if (v < 0)
@@ -333,60 +338,35 @@ static void print_duty(uint16_t d)
 static void nl(void)
 {
     print_P(PSTR("\r\n"));
-=======
-static void motor_set(uint8_t duty)
-{
-    OCR1A = duty;
->>>>>>> 0343d4bfb09718728dda1181372ea4ba23abb827
 }
 
-
-/* ---------- encoder (C1 on INT0 / D2, C2 on INT1 / D3) ---------- */
-
-typedef struct
+static void print_header(PGM_P title)
 {
-    uint32_t a;         /* C1 pulses */
-    uint32_t b;         /* C2 pulses */
-    uint32_t b_high;    /* C1 pulses that came while C2 was high */
-} counts_t;
+    print_P(PSTR("\r\n==============================\r\n "));
+    print_P(title);
+    print_P(PSTR("\r\n==============================\r\n"));
+}
 
-static void encoder_init(void)
+static uint8_t tests_passed = 0;
+static uint8_t tests_failed = 0;
+
+/* Prints "[PASS] name" or "[FAIL] name" and keeps a tally. */
+static uint8_t check(PGM_P name, uint8_t pass)
 {
-<<<<<<< HEAD
     print_P(pass ? PSTR("[PASS] ") : PSTR("[FAIL] "));
     print_P(name);
     nl();
-=======
-    DDRD &= ~((1 << PD2) | (1 << PD3));
-    PORTD |= (1 << PD2) | (1 << PD3);       /* pull-ups */
->>>>>>> 0343d4bfb09718728dda1181372ea4ba23abb827
 
-    /* Both on the rising edge */
-    EICRA = (1 << ISC01) | (1 << ISC00) | (1 << ISC11) | (1 << ISC10);
-    EIMSK = (1 << INT0) | (1 << INT1);
-}
+    if (pass)
+    {
+        tests_passed++;
+    }
+    else
+    {
+        tests_failed++;
+    }
 
-static void snapshot(counts_t *c)
-{
-    cli();
-    c->a = pulses_a;
-    c->b = pulses_b;
-    c->b_high = b_high_at_a;
-    sei();
-}
-
-/* Encoder pulses counted over one second. */
-static void count_one_second(counts_t *c)
-{
-    counts_t s, e;
-
-    snapshot(&s);
-    _delay_ms(1000);
-    snapshot(&e);
-
-    c->a = e.a - s.a;
-    c->b = e.b - s.b;
-    c->b_high = e.b_high - s.b_high;
+    return pass;
 }
 
 /* "M1" / "M2" */
@@ -396,15 +376,16 @@ static void print_m(uint8_t m)
 }
 
 
-/* ---------- start button (D4 to GND) ---------- */
+/* ============================================================
+ * BUTTON (D4 to GND, internal pull-up)
+ * ============================================================ */
 
 static void button_init(void)
 {
     DDRD &= ~(1 << PD4);
-    PORTD |= (1 << PD4);    /* pull-up: reads LOW when pressed */
+    PORTD |= (1 << PD4);
 }
 
-<<<<<<< HEAD
 static uint8_t button_down(void)
 {
     return !(PIND & (1 << PD4));
@@ -903,29 +884,25 @@ static void delay_ms(uint32_t ms)
 }
 
 /* Waits for a debounced press AND release. */
-=======
-/* Waits for a press, then for the release (20 ms debounce each). */
->>>>>>> 0343d4bfb09718728dda1181372ea4ba23abb827
 static void button_wait(void)
 {
     uint8_t stable = 0;
 
     while (stable < 20)
     {
-        _delay_ms(1);
-        stable = (PIND & (1 << PD4)) ? 0 : stable + 1;
+        delay_ms(1);
+        stable = button_down() ? (uint8_t)(stable + 1) : 0;
     }
 
     stable = 0;
 
     while (stable < 20)
     {
-        _delay_ms(1);
-        stable = (PIND & (1 << PD4)) ? stable + 1 : 0;
+        delay_ms(1);
+        stable = button_down() ? 0 : (uint8_t)(stable + 1);
     }
 }
 
-<<<<<<< HEAD
 /* Ramps every motor in `mask` to `to`, RAMP_STEP per RAMP_MS. */
 static void ramp(uint8_t mask, uint16_t to)
 {
@@ -2191,95 +2168,10 @@ int main(void)
     print_P(PSTR(" failed\r\n"
               "Touch both BTS7960 heatsinks now: warm is fine, too hot\r\n"
               "to hold means a lower PWM frequency or more cooling.\r\n"));
-=======
-
-/* ---------- test ---------- */
-
-static void led(uint8_t on)
-{
-    if (on) PORTD |= (1 << PD7); else PORTD &= ~(1 << PD7);
-}
-
-static void stop(const char *why)
-{
-    motor_set(0);
-    led(0);
-    printf("STOPPED: %s\n", why);
->>>>>>> 0343d4bfb09718728dda1181372ea4ba23abb827
 
     while (1)
     {
-        /* parked */
-    }
-}
-
-int main(void)
-{
-    static const uint8_t duty[4] = { 64, 128, 192, 255 };
-    counts_t c;
-    uint8_t i;
-
-    motor_init();       /* first: motor off as early as possible */
-    uart_init();
-    encoder_init();
-    button_init();
-    DDRD |= (1 << PD7);     /* LED */
-    sei();
-
-    printf("\n=== TACHYON SINGLE MOTOR TEST ===\n");
-    printf("Lift the wheel, then press the button to start.\n");
-    button_wait();
-    led(1);
-
-    /* 1. Motor off: nothing may turn */
-    count_one_second(&c);
-    printf("Motor off: C1 %lu, C2 %lu pulses/s\n", c.a, c.b);
-
-    if (c.a + c.b > 5)
-    {
-        stop("wheel turns while off (driver logic inverted or MOSFET shorted)");
-    }
-
-    /* 2. Speed at each PWM step */
-    for (i = 0; i < 4; i++)
-    {
-        motor_set(duty[i]);
-        _delay_ms(1000);    /* let the speed settle */
-        count_one_second(&c);
-
-        printf("PWM %3u%%: C1 %5lu, C2 %5lu pulses/s = %5lu rpm (motor shaft), %s\n",
-               (unsigned)(duty[i] * 100U / 255U), c.a, c.b,
-               c.a * 60UL / ENC_PPR,
-               c.a == 0 ? "-" : (c.b_high * 2 > c.a ? "C2 leads C1" : "C1 leads C2"));
-
-        /* Both phases see the same magnets: their counts must match */
-        if (c.a > 20 && (c.b * 10 < c.a * 9 || c.b * 10 > c.a * 11))
-        {
-            printf("  !! C1 and C2 differ by more than 10%%: check the C2 wire\n");
-        }
-
-        /* No pulses at 50 %+ = stalled or encoder missing:
-         * stop before the MOSFET cooks */
-        if (c.a == 0 && duty[i] >= 128)
-        {
-            stop("no C1 pulses (motor not turning or encoder not wired)");
-        }
-    }
-
-    /* 3. Off again: must coast to a stop */
-    motor_set(0);
-    _delay_ms(2000);
-    count_one_second(&c);
-
-    printf("Motor off again: C1 %lu, C2 %lu pulses/s -> %s\n",
-           c.a, c.b, (c.a + c.b) == 0 ? "stopped, OK" : "STILL TURNING");
-
-    printf("Done.\n");
-    led(0);
-
-    while (1)
-    {
-        /* finished */
+        /* done; the 1 Hz LED keeps blinking */
     }
 
     return 0;
