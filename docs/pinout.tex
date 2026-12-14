@@ -118,7 +118,7 @@ AREF & 20        & 21      & 100\,nF to GND only. Never tie to +5\,V: the firmwa
   \item \textbf{Current sense:} the BTS7960 outputs about 1/8500 of the motor current on IS. With a 1\,k resistor to GND, 2\,A reads about 0.24\,V. Measure IS to GND on the board: if there is no resistor, add 1\,k.
   \item \textbf{Tracker:} channels are numbered left to right. The centre three (IR2--IR4) are on pins the Uno also has; the outer two need the TQFP chip.
   \item \textbf{Encoder B} (direction): M1 on D8, M2 on D13. Both are only read inside the encoder A interrupts, so they need no interrupt of their own. The 1\,k resistor on the M2 line stops the encoder fighting the programmer on SCK. On a clone Uno whose D13 LED hangs directly on the pin, M2 channel B may read wrong; the PCB has no such LED.
-  \item \textbf{Run data} (no SD card): log to RAM during the run and dump it over the serial port afterwards, or keep the last run in the 1\,KB EEPROM so it survives a power-off.
+  \item \textbf{Run data} (no SD card): logged to RAM during the run, then written to the unused flash once the car has stopped, and dumped over the serial port later. Flash writes must run from the boot section (4\,KB at 0x7000, reserved by the fuses) and block interrupts for about 4.5\,ms per 128-byte page, so they never happen during a run. See design\_notes.md.
   \item \textbf{Spare pins:} none. If one is needed later, tie LPWM to GND on both boards (the dragster never reverses): that frees D11 and D12.
 \end{itemize}
 
