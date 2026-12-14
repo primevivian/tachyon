@@ -1,6 +1,13 @@
 /*
  * TACHYON - MPU6050 GYRO TEST
  *
+ * !! NOT USED ANYMORE - kept as reference only (2026-12-14) !!
+ * Why: the line follower array makes the gyro obsolete. Curves
+ * are found from the line position across the sensor and the
+ * sensor distance, not from a turn rate. A4/A5 (I2C) now carry
+ * the BTS7960 current sense, so this wiring no longer exists on
+ * the board. See docs/parts_list.md.
+ *
  * Prints the turn rate (deg/s) and the heading (deg turned since
  * reset) 10 times a second. Arduino Uno, Serial Monitor 115200.
  *

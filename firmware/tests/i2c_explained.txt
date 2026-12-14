@@ -2,6 +2,11 @@
  TACHYON - HOW THE I2C CODE IN test_mpu6050.c WORKS
 ======================================================================
 
+ NOT USED ANYMORE - kept as reference only (2026-12-14).
+ The MPU6050 was dropped: the line follower array makes it obsolete
+ (curves come from the line position and the sensor distance), and
+ A4/A5 now carry the motor current sense. See docs/parts_list.md.
+
 Contents
   1. What I2C is
   2. The wires and the pull-ups
