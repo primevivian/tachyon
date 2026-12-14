@@ -19,40 +19,46 @@
 \maketitle
 
 \section*{Pin assignment}
+\noindent TQFP and DIP are the physical pin numbers on the ATmega328P-A (TQFP-32) and ATmega328P-PU (DIP-28) packages. Port is the chip register bit used in the firmware.
+\medskip
 
-\renewcommand{\arraystretch}{1.25}
+
+\renewcommand{\arraystretch}{1.12}
 \rowcolors{2}{gray!10}{white}
-\begin{tabularx}{\textwidth}{@{} l l >{\raggedright\arraybackslash}p{4.4cm} >{\raggedright\arraybackslash}X @{}}
+\noindent{\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{} l l c c >{\raggedright\arraybackslash}p{4.3cm} >{\raggedright\arraybackslash}X @{}}
 \toprule
 \rowcolor{white}
-\textbf{Uno pin} & \textbf{Chip pin} & \textbf{Function} & \textbf{Notes} \\
+\textbf{Uno} & \textbf{Port} & \textbf{TQFP} & \textbf{DIP} & \textbf{Function} & \textbf{Notes} \\
 \midrule
-D0    & PD0 (RXD)   & USB serial RX (CP2104)          & Serial Monitor and run-data dump. Keep free. \\
-D1    & PD1 (TXD)   & USB serial TX (CP2104)          & Same as D0. \\
-D2    & PD2 (INT0)  & M1 encoder A (C1)               & External interrupt. \\
-D3    & PD3 (INT1)  & M2 encoder A (C1)               & External interrupt. \\
-D4    & PD4         & Button                          & To GND, internal pull-up. \\
-D5    & PD5         & M1 driver enable (R\_EN + L\_EN) & 10\,k pull-down. LOW = bridge off, motor coasts. \\
-D6    & PD6         & M2 driver enable (R\_EN + L\_EN) & Same as D5. \\
-D7    & PD7         & 1\,Hz blinking LED              & Minimum project requirement. \\
-D8    & PB0         & M1 encoder B (C2)               & Read in the encoder A interrupt for direction. \\
-D9    & PB1 (OC1A)  & M1 RPWM (forward speed)         & Timer1 PWM; counts as the PWM requirement. 10\,k pull-down. \\
-D10   & PB2 (OC1B)  & M2 RPWM (forward speed)         & Same as D9. \\
-D11   & PB3 (MOSI)  & M1 LPWM (reverse)               & Held LOW by the firmware, 10\,k pull-down. Toggles during ICSP programming; harmless because EN is LOW. \\
-D12   & PB4 (MISO)  & M2 LPWM (reverse)               & Same as D11. \\
-D13   & PB5 (SCK)   & M2 encoder B (C2)               & Through a 1\,k series resistor: shares the ICSP clock line, so the programmer must win. \\
-A0    & PC0 (ADC0)  & Tracker IR2                     & Analog. \\
-A1    & PC1 (ADC1)  & TEMT6000 light sensor           & Start light. \\
-A2    & PC2 (ADC2)  & Tracker IR4                     & Analog. \\
-A3    & PC3 (ADC3)  & Tracker IR3 (centre)            & Analog. \\
-A4    & PC4 (ADC4)  & M1 current sense (R\_IS)        & Analog. \\
-A5    & PC5 (ADC5)  & M2 current sense (R\_IS)        & Analog. \\
-RESET & PC6         & ICSP reset                      & ICSP header pin 5. \\
----   & PB6 / PB7   & 16\,MHz crystal                 & Not usable as I/O. \\
-A6    & ADC6        & Tracker IR1 (outer)             & Analog only. TQFP chip (ATmega328P-A) only. \\
-A7    & ADC7        & Tracker IR5 (outer)             & Analog only. TQFP chip (ATmega328P-A) only. \\
+D0    & PD0 (RXD)   & 30    & 2     & USB serial RX (CP2104)          & Serial Monitor and run-data dump. Keep free. \\
+D1    & PD1 (TXD)   & 31    & 3     & USB serial TX (CP2104)          & Same as D0. \\
+D2    & PD2 (INT0)  & 32    & 4     & M1 encoder A (C1)               & External interrupt. \\
+D3    & PD3 (INT1)  & 1     & 5     & M2 encoder A (C1)               & External interrupt. \\
+D4    & PD4         & 2     & 6     & Button                          & To GND, internal pull-up. \\
+D5    & PD5         & 9     & 11    & M1 driver enable (R\_EN + L\_EN) & 10\,k pull-down. LOW = bridge off, motor coasts. \\
+D6    & PD6         & 10    & 12    & M2 driver enable (R\_EN + L\_EN) & Same as D5. \\
+D7    & PD7         & 11    & 13    & 1\,Hz blinking LED              & Minimum project requirement. \\
+D8    & PB0         & 12    & 14    & M1 encoder B (C2)               & Read in the encoder A interrupt for direction. \\
+D9    & PB1 (OC1A)  & 13    & 15    & M1 RPWM (forward speed)         & Timer1 PWM; counts as the PWM requirement. 10\,k pull-down. \\
+D10   & PB2 (OC1B)  & 14    & 16    & M2 RPWM (forward speed)         & Same as D9. \\
+D11   & PB3 (MOSI)  & 15    & 17    & M1 LPWM (reverse)               & Held LOW by the firmware, 10\,k pull-down. Toggles during ICSP programming; harmless because EN is LOW. \\
+D12   & PB4 (MISO)  & 16    & 18    & M2 LPWM (reverse)               & Same as D11. \\
+D13   & PB5 (SCK)   & 17    & 19    & M2 encoder B (C2)               & Through a 1\,k series resistor: shares the ICSP clock line, so the programmer must win. \\
+A0    & PC0 (ADC0)  & 23    & 23    & Tracker IR2                     & Analog. \\
+A1    & PC1 (ADC1)  & 24    & 24    & TEMT6000 light sensor           & Start light. \\
+A2    & PC2 (ADC2)  & 25    & 25    & Tracker IR4                     & Analog. \\
+A3    & PC3 (ADC3)  & 26    & 26    & Tracker IR3 (centre)            & Analog. \\
+A4    & PC4 (ADC4)  & 27    & 27    & M1 current sense (R\_IS)        & Analog. \\
+A5    & PC5 (ADC5)  & 28    & 28    & M2 current sense (R\_IS)        & Analog. \\
+RESET & PC6         & 29    & 1     & ICSP reset                      & ICSP header pin 5. \\
+---   & PB6 / PB7   & 7 / 8 & 9 / 10 & 16\,MHz crystal                 & Not usable as I/O. \\
+A6    & ADC6        & 19    & ---   & Tracker IR1 (outer)             & Analog only. TQFP chip (ATmega328P-A) only. \\
+A7    & ADC7        & 22    & ---   & Tracker IR5 (outer)             & Analog only. TQFP chip (ATmega328P-A) only. \\
 \bottomrule
 \end{tabularx}
+}
 
 \section*{BTS7960 (IBT-2) board wiring}
 
@@ -74,6 +80,21 @@ M+ / M--      & Motor 1     & Motor 2     & Swap the wires if the wheel spins ba
 \bottomrule
 \end{tabularx}
 
+\section*{Power pins (bare chip)}
+
+\rowcolors{2}{gray!10}{white}
+\begin{tabularx}{\textwidth}{@{} l l l >{\raggedright\arraybackslash}X @{}}
+\toprule
+\rowcolor{white}
+\textbf{Signal} & \textbf{TQFP-32} & \textbf{DIP-28} & \textbf{Connect to} \\
+\midrule
+VCC  & 4, 6      & 7       & +5\,V, 100\,nF to GND at each pin. \\
+GND  & 3, 5, 21  & 8, 22   & GND. Connect every one. \\
+AVCC & 18        & 20      & +5\,V (ADC supply, AVcc reference), 100\,nF to GND. Must be connected even though it looks optional. \\
+AREF & 20        & 21      & 100\,nF to GND only. Never tie to +5\,V: the firmware selects the AVcc reference. \\
+\bottomrule
+\end{tabularx}
+
 \section*{ICSP header}
 
 \rowcolors{2}{gray!10}{white}
@@ -82,8 +103,8 @@ M+ / M--      & Motor 1     & Motor 2     & Swap the wires if the wheel spins ba
 \rowcolor{white}
 \textbf{Pin} & \textbf{Signal} & \textbf{Pin} & \textbf{Signal} \\
 \midrule
-1 & MISO (D12) & 2 & VCC (+5\,V) \\
-3 & SCK (D13)  & 4 & MOSI (D11) \\
+1 & MISO (D12, PB4: TQFP 16, DIP 18) & 2 & VCC (+5\,V) \\
+3 & SCK (D13, PB5: TQFP 17, DIP 19)  & 4 & MOSI (D11, PB3: TQFP 15, DIP 17) \\
 5 & RESET      & 6 & GND \\
 \bottomrule
 \end{tabular}
