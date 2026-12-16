@@ -9,20 +9,20 @@
  * Build + flash: make flash T=test_line_sensor
  * Output: serial monitor at 115200 baud (make monitor).
  *
- * Wiring (docs/pinout.tex, channels numbered left to right,
- * looking from behind the car, sensor facing down)
- *   IR1 (outer left)  -> A6  (ADC6, TQFP chip only)
- *   IR2               -> A0
- *   IR3 (centre)      -> A3
- *   IR4               -> A2
- *   IR5 (outer right) -> A7  (ADC7, TQFP chip only)
+ * Wiring for an Arduino Uno (DIP chip: A0-A5 only, no A6/A7).
+ * Channels numbered left to right, looking from behind the car,
+ * sensor facing down. This differs from docs/pinout.tex.
+ *   IR1 (outer left)  -> A0
+ *   IR2               -> A1
+ *   IR3 (centre)      -> A2
+ *   IR4               -> A3
+ *   IR5 (outer right) -> A4
+ *   A5 unused
  *   VCC -> 5 V, GND -> GND
  *   Button: D4 to GND (internal pull-up)
  *   D7: 1 Hz blinking LED (project requirement)
  *   Motor drivers: EN (D5/D6), RPWM (D9/D10) and LPWM (D11/D12)
  *   are driven LOW for safety.
- *
- * Note A3 is IR3 and A2 is IR4 (not in order on the chip).
  *
  * Sequence (each step waits for the button)
  *   1. Raw readings, 2 s: every channel alive, not stuck
@@ -56,7 +56,7 @@
 #define NCH             5
 
 /* ADC channel for IR1..IR5 (left to right) */
-static const uint8_t ch_adc[NCH] = { 6, 0, 3, 2, 7 };
+static const uint8_t ch_adc[NCH] = { 0, 1, 2, 3, 4 };
 
 /* A channel reading within this of 0 or 1023 is stuck. */
 #define STUCK_MARGIN    5
@@ -360,9 +360,9 @@ static void adc_init(void)
     /* Enable, prescaler 128 -> 125 kHz (one read ~104 us) */
     ADCSRA = (1 << ADEN) | (1 << ADPS2) | (1 << ADPS1) | (1 << ADPS0);
 
-    /* Digital buffers off on the analog pins in use (ADC6/7 have
-     * none). */
-    DIDR0 = (1 << ADC0D) | (1 << ADC2D) | (1 << ADC3D);
+    /* Digital buffers off on the analog pins in use (A0-A4). */
+    DIDR0 = (1 << ADC0D) | (1 << ADC1D) | (1 << ADC2D) | (1 << ADC3D)
+          | (1 << ADC4D);
 }
 
 static uint16_t adc_once(void)
@@ -390,7 +390,7 @@ static uint16_t adc_read(uint8_t channel)
 
 /* Discharges the ADC sample capacitor on the internal 0 V input,
  * then reads `channel` ONCE. A driven input still reads its real
- * level; a floating one (wire off, or A6/A7 on a DIP chip) has
+ * level; a floating one (signal wire off) has
  * nothing to charge the capacitor and reads near 0. */
 static uint16_t adc_after_gnd(uint8_t channel)
 {
@@ -566,10 +566,7 @@ static void test_raw(void)
             if (!check_ch(i, PSTR("driven, not floating (holds its level after 0 V)"),
                           g[i] * 2 >= mean[i]))
             {
-                print_P(i == 0 || i == 4
-                        ? PSTR("  -> IR1/IR5 are on A6/A7, which only exist on the\r\n"
-                               "     TQFP chip. On a DIP chip move them to free pins.\r\n")
-                        : PSTR("  -> signal wire not connected.\r\n"));
+                print_P(PSTR("  -> signal wire not connected.\r\n"));
             }
         }
         else
@@ -584,15 +581,7 @@ static void test_raw(void)
 
         if (!check_ch(i, PSTR("not stuck at 0 V or 5 V"), ok))
         {
-            if (i == 0 || i == 4)
-            {
-                print_P(PSTR("  -> IR1/IR5 are on A6/A7, which only exist on the\r\n"
-                          "     TQFP chip. On a DIP chip move them to free pins.\r\n"));
-            }
-            else
-            {
-                print_P(PSTR("  -> check VCC 5 V, GND and the signal wire.\r\n"));
-            }
+            print_P(PSTR("  -> check VCC 5 V, GND and the signal wire.\r\n"));
         }
     }
 }
@@ -758,8 +747,9 @@ static void test_order(void)
     if (!check(PSTR("channels saw it in order IR1 -> IR5 (2 or more compared)"),
                in_order && compared >= 1))
     {
-        print_P(PSTR("  -> two signal wires are swapped (A3 must be IR3, A2\r\n"
-                  "     IR4), or the pass went the wrong way. Repeat once.\r\n"));
+        print_P(PSTR("  -> two signal wires are swapped (IR1..IR5 must be on\r\n"
+                  "     A0..A4 in order), or the pass went the wrong way.\r\n"
+                  "     Repeat once.\r\n"));
     }
 }
 
