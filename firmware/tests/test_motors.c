@@ -31,6 +31,8 @@
  * Wiring (docs/pinout.tex, firmware v3)
  *   M1 IBT-2: RPWM D9 (OC1A)  LPWM D11  R_EN+L_EN D5  R_IS A4
  *   M2 IBT-2: RPWM D10 (OC1B) LPWM D12  R_EN+L_EN D6  R_IS A5
+ *   Bench (SPLIT_EN 1): R_EN D5 / D6, L_EN A0 (M1) / A1 (M2)
+ *   L_IS: not connected
  *   M1 encoder: A (C1) D2 (INT0), B (C2) D8
  *   M2 encoder: A (C1) D3 (INT1), B (C2) D13 (1 k series)
  *   Encoder VCC / GND -> 5 V / GND
@@ -38,6 +40,7 @@
  *   D7: 1 Hz blinking LED (project requirement)
  *   R_IS: 1 k to GND on each board (current sense)
  *   10 k pull-downs on RPWM, LPWM and EN of both boards
+ *   (with SPLIT_EN: on all four EN wires, R_EN and L_EN)
  *
  * How the driver is used
  *   EN HIGH + RPWM = PWM, LPWM LOW: forward, drive / brake PWM
@@ -84,6 +87,16 @@
 /* ============================================================
  * SETTINGS
  * ============================================================ */
+
+/* Split enable for bench tests (Arduino, EN pins not bridged):
+ *   1: R_EN on D5 / D6 as usual, L_EN on its own pin:
+ *      M1 L_EN -> A0 (PC0), M2 L_EN -> A1 (PC1).
+ *      Both EN pins of a board always switch together.
+ *   0: final wiring, R_EN + L_EN bridged on D5 / D6.
+ *      A0 / A1 are left alone (on the PCB A0 is a line sensor
+ *      input and must never be driven).
+ * Do not tie any EN pin to 5 V: EN LOW is how the test coasts. */
+#define SPLIT_EN            1
 
 /* Motor + wheel. The 500 rpm JGA25-371 is sold as 1:9.6 or 1:10.
  * Step 2 measures the real ratio, so this is only a starting
@@ -427,12 +440,38 @@ static uint8_t motor_ok[2];     /* passed the spin check */
 
 static void en_on(uint8_t m)
 {
-    if (m == M1) PORTD |= (1 << PD5); else PORTD |= (1 << PD6);
+    if (m == M1)
+    {
+        PORTD |= (1 << PD5);
+#if SPLIT_EN
+        PORTC |= (1 << PC0);
+#endif
+    }
+    else
+    {
+        PORTD |= (1 << PD6);
+#if SPLIT_EN
+        PORTC |= (1 << PC1);
+#endif
+    }
 }
 
 static void en_off(uint8_t m)
 {
-    if (m == M1) PORTD &= ~(1 << PD5); else PORTD &= ~(1 << PD6);
+    if (m == M1)
+    {
+        PORTD &= ~(1 << PD5);
+#if SPLIT_EN
+        PORTC &= ~(1 << PC0);
+#endif
+    }
+    else
+    {
+        PORTD &= ~(1 << PD6);
+#if SPLIT_EN
+        PORTC &= ~(1 << PC1);
+#endif
+    }
 }
 
 /* Only call with both motors at duty 0. */
@@ -457,6 +496,10 @@ static void motors_init(void)
     /* EN LOW and every PWM pin LOW before they become outputs */
     PORTD &= ~((1 << PD5) | (1 << PD6));
     DDRD |= (1 << PD5) | (1 << PD6);
+#if SPLIT_EN
+    PORTC &= ~((1 << PC0) | (1 << PC1));   /* L_EN M1 / M2 */
+    DDRC |= (1 << PC0) | (1 << PC1);
+#endif
 
     PORTB &= ~((1 << PB1) | (1 << PB2) | (1 << PB3) | (1 << PB4));
     DDRB |= (1 << PB1) | (1 << PB2) | (1 << PB3) | (1 << PB4);
@@ -1520,7 +1563,8 @@ static void test_spin(uint8_t m)
         else
         {
             print_P(PSTR("  -> check B+/B- (battery, fuse), M+/M-, VCC 5 V on the\r\n"
-                      "     IBT-2, EN (D5/D6) and RPWM (D9/D10) wires, GND.\r\n"));
+                      "     IBT-2, R_EN (D5/D6), L_EN (A0/A1 with SPLIT_EN,\r\n"
+                      "     else bridged to R_EN), RPWM (D9/D10) wires, GND.\r\n"));
         }
 
         print_P(PSTR("  This motor is skipped from here on.\r\n"));
