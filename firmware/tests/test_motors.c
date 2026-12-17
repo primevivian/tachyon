@@ -32,7 +32,8 @@
  *   M1 IBT-2: RPWM D9 (OC1A)  LPWM D11  R_EN+L_EN D5  R_IS A4
  *   M2 IBT-2: RPWM D10 (OC1B) LPWM D12  R_EN+L_EN D6  R_IS A5
  *   Bench (SPLIT_EN 1): R_EN D5 / D6, L_EN A0 (M1) / A1 (M2)
- *   L_IS: not connected
+ *   L_IS: not connected (M1_REVERSE 1: M1 board L_IS -> A4,
+ *         R_IS of that board not connected)
  *   M1 encoder: A (C1) D2 (INT0), B (C2) D8
  *   M2 encoder: A (C1) D3 (INT1), B (C2) D13 (1 k series)
  *   Encoder VCC / GND -> 5 V / GND
@@ -49,6 +50,8 @@
  *   Stop = EN LOW: bridge off, motor coasts. The test never
  *   brakes hard (EN HIGH, RPWM = LPWM): that shock-loads the
  *   gearbox. LPWM is held LOW all the time.
+ *   Exception: M1_REVERSE (mirrored M1) holds M1 LPWM HIGH and
+ *   inverts RPWM, see SETTINGS.
  *
  * Sequence
  *   Boot: drivers off, encoders must be silent.
@@ -97,6 +100,22 @@
  *      input and must never be driven).
  * Do not tie any EN pin to 5 V: EN LOW is how the test coasts. */
 #define SPLIT_EN            1
+
+/* M1 is mounted mirrored (turned 180 deg against M2), so the same
+ * drive turns it backwards. M1_REVERSE 1 drives M1 the other way
+ * without touching the motor wires:
+ *   LPWM (D11) held HIGH, RPWM (D9) inverted PWM (COM1A0).
+ *   Drive part of each period: L high side + R low side on.
+ *   Off part: both high sides on (high-side recirculation), the
+ *   mirror of the normal low-side recirculation. Never reverse
+ *   torque, never plugging: the motor only ever turns one way.
+ *   Stop is still EN LOW (coast).
+ * Current sense: the L high side now carries the current, so the
+ * A4 wire must go to L_IS on the M1 board (not R_IS). L_IS
+ * sees the motor current all the time (also while recirculating),
+ * so measure() scales it by duty to give battery current like M2.
+ * 0: normal (or swap M+ / M- on the M1 board instead). */
+#define M1_REVERSE          1
 
 /* Motor + wheel. The 500 rpm JGA25-371 is sold as 1:9.6 or 1:10.
  * Step 2 measures the real ratio, so this is only a starting
@@ -482,13 +501,26 @@ static void pwm_set_freq(uint8_t i)
      * phase-correct PWM holds the pin steadily LOW. (Disconnecting
      * would freeze the internal OC1x latch, possibly HIGH, and the
      * next connect would give a full-on pulse.) */
-    TCCR1A = (1 << WGM11) | (1 << COM1A1) | (1 << COM1B1);
+    TCCR1A = (1 << WGM11) | (1 << COM1A1) | (1 << COM1B1)
+#if M1_REVERSE
+             | (1 << COM1A0)     /* M1 inverted: OCR 0 = pin HIGH */
+#endif
+             ;
     ICR1 = pwmf[i].top;
     OCR1A = 0;
     OCR1B = 0;
     TCNT1 = 0;
+    TIFR1 = (1 << TOV1);             /* clear (write 1) */
     TCCR1B = (1 << WGM13) | pwmf[i].cs;
     pwm_idx = i;
+
+    /* OCR is double-buffered: the 0 above only takes effect at
+     * TOP. Wait one full period (TOV1 = next BOTTOM, max 2 ms)
+     * with EN still LOW so the pins have settled before any
+     * motor_set() turns a bridge on. */
+    while (!(TIFR1 & (1 << TOV1)))
+    {
+    }
 }
 
 static void motors_init(void)
@@ -503,6 +535,9 @@ static void motors_init(void)
 
     PORTB &= ~((1 << PB1) | (1 << PB2) | (1 << PB3) | (1 << PB4));
     DDRB |= (1 << PB1) | (1 << PB2) | (1 << PB3) | (1 << PB4);
+#if M1_REVERSE
+    PORTB |= (1 << PB3);            /* M1 LPWM HIGH (EN is LOW) */
+#endif
 
     pwm_set_freq(PWMF_DEFAULT);
 }
@@ -1059,6 +1094,13 @@ static void measure(uint32_t ms, meas_t out[2])
 
         is_read(m, &avg, &peak);
         out[m].ma      = raw_to_ma(m, avg);
+#if M1_REVERSE
+        /* L_IS reads motor current all period: x duty = battery */
+        if (m == M1)
+        {
+            out[m].ma = out[m].ma * (float)duty[m] / 1000.0f;
+        }
+#endif
         out[m].peak_ma = raw_to_ma(m, (float)peak);
     }
 }
@@ -1492,7 +1534,8 @@ static void test_current_zero(void)
     is_read(M1, &off_en[M1], 0);
     is_read(M2, &off_en[M2], 0);
 
-    /* EN HIGH, both inputs LOW: low sides on, motor still */
+    /* EN HIGH, OCR 0: both low sides on, motor still (M1 with
+     * M1_REVERSE: both high sides on) */
     en_on(M1);
     en_on(M2);
     delay_ms(50);
@@ -1579,7 +1622,8 @@ static void test_spin(uint8_t m)
     {
         if (!check(PSTR("4. wheel turns FORWARD"), r[m].fwd > 0))
         {
-            print_P(PSTR("  -> swap M+ and M- on this IBT-2 board.\r\n"));
+            print_P(PSTR("  -> swap M+ and M- on this IBT-2 board, or flip\r\n"
+                      "     M1_REVERSE (M1 only) and rebuild.\r\n"));
         }
     }
 
@@ -1612,7 +1656,10 @@ static void test_pwm_freq(void)
 
     for (i = 0; i < PWMF_N; i++)
     {
+        /* Coast to a stop first: ramping up from 0 into a wheel
+         * that still spins would brake it (reverse current). */
         motors_off();
+        wait_stopped(mask);
         pwm_set_freq(i);
         score[i] = 0.0f;
 
@@ -1711,9 +1758,9 @@ static uint8_t test_deadband(uint8_t m)
         return 0;
     }
 
-    /* Spin up, then come down in 0.5% steps until it stops */
-    ramp((uint8_t)(1 << m), 500);
-    delay_ms(300);
+    /* Spin up (only ever upward: a quick duty drop would brake
+     * with reverse current), then come down in 0.5% steps until
+     * it stops. The 0.5% steps every 150 ms are gentle. */
     ramp((uint8_t)(1 << m), start + 100 > 1000 ? 1000 : start + 100);
     delay_ms(300);
 
