@@ -41,16 +41,16 @@ D5    & PD5         & 9     & 11    & M1 driver enable (R\_EN + L\_EN) & 10\,k p
 D6    & PD6         & 10    & 12    & M2 driver enable (R\_EN + L\_EN) & Same as D5. \\
 D7    & PD7         & 11    & 13    & 1\,Hz blinking LED              & Minimum project requirement. \\
 D8    & PB0         & 12    & 14    & M1 encoder B (C2)               & Read in the encoder A interrupt for direction. \\
-D9    & PB1 (OC1A)  & 13    & 15    & M1 RPWM (forward speed)         & Timer1 PWM; counts as the PWM requirement. 10\,k pull-down. \\
-D10   & PB2 (OC1B)  & 14    & 16    & M2 RPWM (forward speed)         & Same as D9. \\
-D11   & PB3 (MOSI)  & 15    & 17    & M1 LPWM (reverse)               & Held LOW by the firmware, 10\,k pull-down. Toggles during ICSP programming; harmless because EN is LOW. \\
+D9    & PB1 (OC1A)  & 13    & 15    & M1 LPWM (forward speed)         & Timer1 PWM; counts as the PWM requirement. 10\,k pull-down. M1 is mirrored, so it drives forward through LPWM. \\
+D10   & PB2 (OC1B)  & 14    & 16    & M2 RPWM (forward speed)         & Timer1 PWM. 10\,k pull-down. \\
+D11   & PB3 (MOSI)  & 15    & 17    & M1 RPWM (reverse)             & Held LOW by the firmware, 10\,k pull-down. Toggles during ICSP programming; harmless because EN is LOW. \\
 D12   & PB4 (MISO)  & 16    & 18    & M2 LPWM (reverse)               & Same as D11. \\
 D13   & PB5 (SCK)   & 17    & 19    & M2 encoder B (C2)               & Through a 1\,k series resistor: shares the ICSP clock line, so the programmer must win. \\
 A0    & PC0 (ADC0)  & 23    & 23    & Tracker IR2                     & Analog. \\
 A1    & PC1 (ADC1)  & 24    & 24    & TEMT6000 light sensor           & Start light. \\
 A2    & PC2 (ADC2)  & 25    & 25    & Tracker IR4                     & Analog. \\
 A3    & PC3 (ADC3)  & 26    & 26    & Tracker IR3 (centre)            & Analog. \\
-A4    & PC4 (ADC4)  & 27    & 27    & M1 current sense (R\_IS)        & Analog. \\
+A4    & PC4 (ADC4)  & 27    & 27    & M1 current sense (L\_IS)        & Analog. L\_IS because M1 drives through LPWM. \\
 A5    & PC5 (ADC5)  & 28    & 28    & M2 current sense (R\_IS)        & Analog. \\
 RESET & PC6         & 29    & 1     & ICSP reset                      & ICSP header pin 5. \\
 ---   & PB6 / PB7   & 7 / 8 & 9 / 10 & 16\,MHz crystal                 & Not usable as I/O. \\
@@ -68,11 +68,11 @@ A7    & ADC7        & 22    & ---   & Tracker IR5 (outer)             & Analog o
 \rowcolor{white}
 \textbf{IBT-2 pin} & \textbf{M1 board} & \textbf{M2 board} & \textbf{Notes} \\
 \midrule
-RPWM          & D9          & D10         & Forward PWM. \\
-LPWM          & D11         & D12         & Reverse. Kept LOW: the dragster only drives forward. \\
+RPWM          & D11         & D10         & M2: forward PWM. M1: kept LOW. \\
+LPWM          & D9          & D12         & M1: forward PWM (mirrored motor). M2: kept LOW. \\
 R\_EN + L\_EN & D5          & D6          & Tie both EN pins of a board together. \\
-R\_IS         & A4          & A5          & Current sense for forward driving. \\
-L\_IS         & ---         & ---         & Not used (only reports reverse current). \\
+R\_IS         & ---         & A5          & Senses the R high side (M2 forward). \\
+L\_IS         & A4          & ---         & Senses the L high side (M1 forward). \\
 VCC           & +5\,V       & +5\,V       & Logic supply. \\
 GND           & GND         & GND         & Common with the Uno and the LiPo. \\
 B+ / B--      & LiPo + / -- & LiPo + / -- & Through the fuse. \\
@@ -115,6 +115,7 @@ AREF & 20        & 21      & 100\,nF to GND only. Never tie to +5\,V: the firmwa
   \item \textbf{Pull-downs:} 10\,k from RPWM, LPWM and EN of both boards to GND (6 resistors). While the chip is in reset or being programmed its pins float, and the IBT-2 input buffer would otherwise pick up noise.
   \item \textbf{Stopping:} EN LOW makes the motor coast. Do not stop with EN HIGH and RPWM = LPWM: that shorts the motor and brakes it hard, which shock-loads the gearbox.
   \item \textbf{Never} drive RPWM and LPWM of the same board at the same time.
+  \item \textbf{Mirrored M1:} M1 faces the other way, so it drives forward through LPWM (D9) and senses on L\_IS (A4). M2 uses RPWM (D10) and R\_IS (A5). Both PWMs stay on Timer1, so the firmware is unchanged.
   \item \textbf{Current sense:} the BTS7960 outputs about 1/8500 of the motor current on IS. With a 1\,k resistor to GND, 2\,A reads about 0.24\,V. Measure IS to GND on the board: if there is no resistor, add 1\,k.
   \item \textbf{Tracker:} channels are numbered left to right. The centre three (IR2--IR4) are on pins the Uno also has; the outer two need the TQFP chip.
   \item \textbf{Encoder B} (direction): M1 on D8, M2 on D13. Both are only read inside the encoder A interrupts, so they need no interrupt of their own. The 1\,k resistor on the M2 line stops the encoder fighting the programmer on SCK. On a clone Uno whose D13 LED hangs directly on the pin, M2 channel B may read wrong; the PCB has no such LED.
