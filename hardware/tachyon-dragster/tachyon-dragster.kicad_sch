@@ -6,8 +6,8 @@
 	(paper "A4")
 	(title_block
 		(title "Tachyon Dragster")
-		(date "2026-12-21")
-		(rev "1.2.0")
+		(date "2026-12-28")
+		(rev "1.3.0")
 	)
 	(lib_symbols
 		(symbol "Connector:Conn_01x02_Socket"
@@ -3709,6 +3709,16 @@
 		)
 		(uuid "0842b37e-a8a7-4317-8c31-0581e73de17f")
 	)
+	(text "these connections are tx - rxd and rx - txd\nwhoops\n"
+		(exclude_from_sim no)
+		(at 183.134 148.336 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+		(uuid "4694c17f-1f78-482f-be72-5e3a6a25409e")
+	)
 	(text "1Hz Blinking LED"
 		(exclude_from_sim no)
 		(at 124.714 129.794 0)
@@ -3888,10 +3898,6 @@
 		(uuid "cdb51d27-e316-40de-8e50-253978ac367a")
 	)
 	(no_connect
-		(at 78.74 49.53)
-		(uuid "ed87e826-4f76-4a4e-940a-0b755674dbaa")
-	)
-	(no_connect
 		(at 60.96 57.15)
 		(uuid "f79a6170-520a-4e6c-a89b-38f8b510be85")
 	)
@@ -3964,6 +3970,16 @@
 			(type default)
 		)
 		(uuid "2394e944-6c46-49ad-880b-aa57cb61afbb")
+	)
+	(wire
+		(pts
+			(xy 76.2 49.53) (xy 78.74 49.53)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "2ec8345e-11f2-4246-b23d-587ac81041a2")
 	)
 	(wire
 		(pts
@@ -4806,7 +4822,7 @@
 		(uuid "4d379ffd-2e6f-4f30-84a6-23e24c8c21f8")
 	)
 	(label "MISO"
-		(at 109.22 41.91 0)
+		(at 109.22 49.53 0)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -4826,7 +4842,7 @@
 		(uuid "5b0de926-5cf6-407d-a574-dde7f39f725d")
 	)
 	(label "RXD"
-		(at 91.44 100.33 0)
+		(at 91.44 102.87 0)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -4846,7 +4862,7 @@
 		(uuid "5e66d8d1-9322-4c40-8f1f-0d64d4b5bb5d")
 	)
 	(label "MOSI"
-		(at 109.22 49.53 0)
+		(at 109.22 41.91 0)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -5006,7 +5022,7 @@
 		(uuid "8d8e2dba-525a-418d-8217-02187c2bc7ac")
 	)
 	(label "TXD"
-		(at 91.44 102.87 0)
+		(at 91.44 100.33 0)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -5458,7 +5474,7 @@
 				)
 			)
 		)
-		(property "Value" "330"
+		(property "Value" "220"
 			(at 113.03 121.92 90)
 			(show_name no)
 			(do_not_autoplace no)
