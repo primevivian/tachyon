@@ -62,8 +62,10 @@ all: $(TESTS:%=$(BUILD)/%.hex)
 $(BUILD):
 	mkdir -p $(BUILD)
 
+$(BUILD)/main.elf: LDFLAGS += -Wl,--section-start=.bootloader=0x7000
+
 $(BUILD)/%.elf: %.c | $(BUILD)
-	$(CC) $(CFLAGS) $< -o $@
+	$(CC) $(CFLAGS) $(LDFLAGS) $< -o $@
 	$(SIZE) $@
 
 $(BUILD)/%.hex: $(BUILD)/%.elf

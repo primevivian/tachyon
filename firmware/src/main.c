@@ -1,7 +1,10 @@
 #define F_CPU 16000000UL
 
+#include <avr/boot.h>
 #include <avr/interrupt.h>
 #include <avr/io.h>
+#include <avr/pgmspace.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define LED_DDR             DDRD
@@ -97,9 +100,42 @@
 #define STEER_MAX             400L
 #define STEER_SIGN            1L
 
+#define UART_UBRR             16U
+#define LOG_FLASH_ADDR        0x6000U
+#define LOG_FLASH_PAGES       12U
+#define LOG_MAGIC             0x544CU
+#define LOG_PERIOD_MS         100U
+#define LOG_MAX_SAMPLES       109U
+
+typedef struct {
+    uint16_t t_ms;
+    uint16_t speed_mm_s;
+    uint16_t enc1;
+    uint16_t enc2;
+    int16_t  line_pos;
+    int16_t  pd_steer;
+    uint16_t light;
+} LogSample;
+
+typedef struct {
+    uint16_t  magic;
+    uint16_t  count;
+    LogSample samples[LOG_MAX_SAMPLES];
+} LogStore;
+
+static union {
+    LogStore log;
+    uint8_t  raw[LOG_FLASH_PAGES * SPM_PAGESIZE];
+} log_mem;
+
+typedef char log_store_size_check[(sizeof(LogStore) <= sizeof(log_mem.raw)) ? 1 : -1];
+
 static volatile uint32_t g_ms;
 static volatile uint32_t enc_edges[2];
 static uint8_t adc_last_ch = 0xFFU;
+static uint32_t log_prev_e0;
+static uint32_t log_prev_e1;
+static uint32_t log_last_ms;
 
 ISR(TICK_VECT) {
     static uint16_t half_sec;
@@ -161,6 +197,17 @@ static void button_wait_state(uint8_t down) {
 static void button_wait(void) {
     button_wait_state(1U);
     button_wait_state(0U);
+}
+
+static uint8_t button_held_at_boot(void) {
+    uint32_t start = millis();
+
+    while ((millis() - start) < BTN_DEBOUNCE_MS) {
+        if (!button_down()) {
+            return 0U;
+        }
+    }
+    return 1U;
 }
 
 static void encoders_init(void) {
@@ -377,6 +424,151 @@ static uint8_t wait_for_start_light(void) {
     return 1U;
 }
 
+/* Runs from NRWW boot section so SPM can erase/write RWW flash without calling into RWW. */
+static void __attribute__((section(".bootloader"), noinline))
+flash_write_page(uint16_t addr, const uint8_t *buf) {
+    uint8_t sreg = SREG;
+    cli();
+
+    eeprom_busy_wait();
+    boot_page_erase(addr);
+    boot_spm_busy_wait();
+
+    for (uint16_t i = 0U; i < SPM_PAGESIZE; i += 2U) {
+        uint16_t word = (uint16_t)buf[i] | ((uint16_t)buf[i + 1U] << 8);
+        boot_page_fill(addr + i, word);
+    }
+
+    boot_page_write(addr);
+    boot_spm_busy_wait();
+    boot_rww_enable();
+
+    SREG = sreg;
+}
+
+static void log_reset(uint32_t start) {
+    log_mem.log.magic = LOG_MAGIC;
+    log_mem.log.count = 0U;
+    log_prev_e0 = 0UL;
+    log_prev_e1 = 0UL;
+    log_last_ms = start;
+}
+
+static void log_record(uint32_t now, uint32_t start, int16_t line_pos, int16_t pd_steer) {
+    if (log_mem.log.count >= LOG_MAX_SAMPLES) {
+        return;
+    }
+    if (log_mem.log.count != 0U && (now - log_last_ms) < LOG_PERIOD_MS) {
+        return;
+    }
+
+    uint32_t e0;
+    uint32_t e1;
+    encoders_read(&e0, &e1);
+
+    uint32_t dt = now - log_last_ms;
+    uint16_t speed_mm_s = dt
+        ? (uint16_t)((((e0 - log_prev_e0) + (e1 - log_prev_e1)) * WHEEL_CIRC_TENTHS_MM * 50UL)
+                     / (WHEEL_CPR * dt))
+        : 0U;
+
+    LogSample *s = &log_mem.log.samples[log_mem.log.count++];
+    s->t_ms       = (uint16_t)(now - start);
+    s->speed_mm_s = speed_mm_s;
+    s->enc1       = (uint16_t)e0;
+    s->enc2       = (uint16_t)e1;
+    s->line_pos   = line_pos;
+    s->pd_steer   = pd_steer;
+    s->light      = adc_read(ADC_CH_LIGHT);
+
+    log_prev_e0 = e0;
+    log_prev_e1 = e1;
+    log_last_ms = now;
+}
+
+static void log_save_flash(void) {
+    for (uint8_t p = 0U; p < LOG_FLASH_PAGES; p++) {
+        uint16_t off = (uint16_t)p * SPM_PAGESIZE;
+        flash_write_page(LOG_FLASH_ADDR + off, log_mem.raw + off);
+    }
+}
+
+static void uart_init(void) {
+    UCSR0A = (uint8_t)(1U << U2X0);
+    UBRR0  = UART_UBRR;
+    UCSR0B = (uint8_t)(1U << TXEN0);
+    UCSR0C = (uint8_t)((1U << UCSZ01) | (1U << UCSZ00));
+}
+
+static void uart_putc(char c) {
+    while (!(UCSR0A & (1U << UDRE0))) {
+    }
+    UDR0 = (uint8_t)c;
+}
+
+static void uart_puts(const char *s) {
+    while (*s) {
+        uart_putc(*s++);
+    }
+}
+
+static void uart_put_i32(int32_t v) {
+    char buf[10];
+    uint8_t i = 0U;
+    uint32_t u = (uint32_t)v;
+
+    if (v < 0) {
+        uart_putc('-');
+        u = 0UL - u;
+    }
+
+    do {
+        buf[i++] = (char)('0' + (u % 10UL));
+        u /= 10UL;
+    } while (u);
+
+    while (i) {
+        uart_putc(buf[--i]);
+    }
+}
+
+static void log_dump_serial(void) {
+    uint16_t magic = pgm_read_word(LOG_FLASH_ADDR + offsetof(LogStore, magic));
+    uint16_t count = pgm_read_word(LOG_FLASH_ADDR + offsetof(LogStore, count));
+
+    if (magic != LOG_MAGIC || count == 0U || count > LOG_MAX_SAMPLES) {
+        uart_puts("no log data\r\n");
+        return;
+    }
+
+    uart_puts("t_ms,speed_mm_s,enc1,enc2,line_pos,pd_steer,light\r\n");
+    for (uint16_t i = 0U; i < count; i++) {
+        LogSample s;
+        memcpy_P(&s,
+                 (const void *)(uint16_t)(LOG_FLASH_ADDR + offsetof(LogStore, samples) + i * sizeof(LogSample)),
+                 sizeof(LogSample));
+        uart_put_i32(s.t_ms);       uart_putc(',');
+        uart_put_i32(s.speed_mm_s); uart_putc(',');
+        uart_put_i32(s.enc1);       uart_putc(',');
+        uart_put_i32(s.enc2);       uart_putc(',');
+        uart_put_i32(s.line_pos);   uart_putc(',');
+        uart_put_i32(s.pd_steer);   uart_putc(',');
+        uart_put_i32(s.light);
+        uart_puts("\r\n");
+    }
+}
+
+static void data_dump_mode(void) {
+    motors_coast();
+    uart_init();
+    button_wait_state(0U);
+
+    while (1) {
+        log_dump_serial();
+        button_wait();
+    }
+}
+
 static void run_drag_strip(void) {
     encoders_reset();
 
@@ -386,6 +578,9 @@ static void run_drag_strip(void) {
     int16_t prev_pos = 0;
     uint8_t prev_seen = 0U;
     uint8_t aborted = 0U;
+
+    log_reset(start);
+    log_record(start, start, 0, 0);
 
     while (1) {
         if (button_down()) {
@@ -435,64 +630,70 @@ static void run_drag_strip(void) {
         }
 
         motors_drive(d1, d2);
+        log_record(now, start, pos, (int16_t)steer);
         prev_pos = pos;
         prev_seen = seen;
     }
 
     motors_coast();
-    if (aborted) {
-        button_wait_state(0U);
-        return;
-    }
 
-    uint32_t coast_start = millis();
-    uint32_t last_move = coast_start;
-    uint32_t prev_e0;
-    uint32_t prev_e1;
-    encoders_read(&prev_e0, &prev_e1);
-    last_ctrl = coast_start;
+    if (!aborted) {
+        uint32_t coast_start = millis();
+        uint32_t last_move = coast_start;
+        uint32_t prev_e0;
+        uint32_t prev_e1;
+        encoders_read(&prev_e0, &prev_e1);
+        last_ctrl = coast_start;
 
-    while (1) {
-        if (button_down()) {
-            motors_coast();
-            button_wait_state(0U);
-            return;
-        }
+        while (1) {
+            if (button_down()) {
+                aborted = 1U;
+                break;
+            }
 
-        uint32_t now = millis();
-        if ((now - last_ctrl) < CTRL_PERIOD_MS) {
-            continue;
-        }
-        last_ctrl = now;
+            uint32_t now = millis();
+            if ((now - last_ctrl) < CTRL_PERIOD_MS) {
+                continue;
+            }
+            last_ctrl = now;
 
-        uint32_t e0;
-        uint32_t e1;
-        encoders_read(&e0, &e1);
-        if (e0 != prev_e0 || e1 != prev_e1) {
-            prev_e0 = e0;
-            prev_e1 = e1;
-            last_move = now;
-        }
+            uint32_t e0;
+            uint32_t e1;
+            encoders_read(&e0, &e1);
+            if (e0 != prev_e0 || e1 != prev_e1) {
+                prev_e0 = e0;
+                prev_e1 = e1;
+                last_move = now;
+            }
 
-        if ((now - last_move) >= COAST_STOP_MS || (now - coast_start) >= COAST_TIMEOUT_MS) {
-            break;
-        }
+            if ((now - last_move) >= COAST_STOP_MS || (now - coast_start) >= COAST_TIMEOUT_MS) {
+                break;
+            }
 
-        int16_t coast_pos = 0;
-        if (line_read(&coast_pos)) {
-            if (coast_pos >= COAST_DRIFT_THRESH) {
-                motors_nudge((int8_t)STEER_SIGN);
-            } else if (coast_pos <= -COAST_DRIFT_THRESH) {
-                motors_nudge((int8_t)-STEER_SIGN);
+            int16_t coast_pos = 0;
+            if (line_read(&coast_pos)) {
+                if (coast_pos >= COAST_DRIFT_THRESH) {
+                    motors_nudge((int8_t)STEER_SIGN);
+                } else if (coast_pos <= -COAST_DRIFT_THRESH) {
+                    motors_nudge((int8_t)-STEER_SIGN);
+                } else {
+                    motors_coast();
+                }
             } else {
                 motors_coast();
             }
-        } else {
-            motors_coast();
+            log_record(now, start, coast_pos, 0);
         }
+
+        motors_coast();
     }
 
-    motors_coast();
+    if (log_mem.log.count > 0U) {
+        log_save_flash();
+    }
+    if (aborted) {
+        button_wait_state(0U);
+    }
 }
 
 int main(void) {
@@ -502,6 +703,10 @@ int main(void) {
     encoders_init();
     timer2_init();
     sei();
+
+    if (button_held_at_boot()) {
+        data_dump_mode();
+    }
 
     while (1) {
         motors_coast();
