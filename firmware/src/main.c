@@ -76,10 +76,13 @@
 #define DUTY_MIN              150U
 #define DUTY_MAX              1000U
 #define RUN_DUTY              1000U
-#define LAUNCH_RAMP_MS        50U
+#define LAUNCH_RAMP_MS        200U
 #define WHEEL_CIRC_TENTHS_MM  2042UL
 #define WHEEL_CPR             338UL
-#define TARGET_DIST_MM        1000UL
+#define TARGET_DIST_MM        9250UL
+#define COAST_DRIFT_THRESH    400
+#define COAST_STOP_MS         250U
+#define COAST_TIMEOUT_MS      2500U
 #define LIGHT_AMBIENT_MS      200U
 #define LIGHT_SAMPLE_MS       2U
 #define LIGHT_DELTA           112U
@@ -184,12 +187,18 @@ static void encoders_reset(void) {
     SREG = sreg;
 }
 
-static uint32_t distance_mm(void) {
+static void encoders_read(uint32_t *e0, uint32_t *e1) {
     uint8_t sreg = SREG;
     cli();
-    uint32_t e0 = enc_edges[0];
-    uint32_t e1 = enc_edges[1];
+    *e0 = enc_edges[0];
+    *e1 = enc_edges[1];
     SREG = sreg;
+}
+
+static uint32_t distance_mm(void) {
+    uint32_t e0;
+    uint32_t e1;
+    encoders_read(&e0, &e1);
 
     uint32_t avg_edges = (e0 + e1) >> 1;
     return (avg_edges * WHEEL_CIRC_TENTHS_MM) / (WHEEL_CPR * 10UL);
@@ -253,6 +262,24 @@ static void motors_drive(int32_t d1, int32_t d2) {
 
     M1_EN_PORT |= (uint8_t)(1U << M1_EN_BIT);
     M2_EN_PORT |= (uint8_t)(1U << M2_EN_BIT);
+}
+
+static void motors_nudge(int8_t dir) {
+    /* Pulse only the outer motor at 100% duty so V_supply >= back-EMF (no reverse braking current). */
+    M1_REV_PORT &= (uint8_t)~(1U << M1_REV_BIT);
+    M2_REV_PORT &= (uint8_t)~(1U << M2_REV_BIT);
+
+    if (dir > 0) {
+        M2_EN_PORT &= (uint8_t)~(1U << M2_EN_BIT);
+        M2_FWD_OCR = 0U;
+        M1_FWD_OCR = PWM_TOP;
+        M1_EN_PORT |= (uint8_t)(1U << M1_EN_BIT);
+    } else {
+        M1_EN_PORT &= (uint8_t)~(1U << M1_EN_BIT);
+        M1_FWD_OCR = 0U;
+        M2_FWD_OCR = PWM_TOP;
+        M2_EN_PORT |= (uint8_t)(1U << M2_EN_BIT);
+    }
 }
 
 static void adc_init(void) {
@@ -383,6 +410,10 @@ static void run_drag_strip(void) {
         }
 
         uint8_t seen = line_read(&pos);
+        if (!seen) {
+            pos = (int16_t)((pos * 3) / 4);
+        }
+
         int16_t d_err = (seen && prev_seen) ? (int16_t)(pos - prev_pos) : 0;
         int32_t steer = STEER_SIGN * ((STEER_KP * (int32_t)pos + STEER_KD * (int32_t)d_err) / 1000L);
 
@@ -411,7 +442,57 @@ static void run_drag_strip(void) {
     motors_coast();
     if (aborted) {
         button_wait_state(0U);
+        return;
     }
+
+    uint32_t coast_start = millis();
+    uint32_t last_move = coast_start;
+    uint32_t prev_e0;
+    uint32_t prev_e1;
+    encoders_read(&prev_e0, &prev_e1);
+    last_ctrl = coast_start;
+
+    while (1) {
+        if (button_down()) {
+            motors_coast();
+            button_wait_state(0U);
+            return;
+        }
+
+        uint32_t now = millis();
+        if ((now - last_ctrl) < CTRL_PERIOD_MS) {
+            continue;
+        }
+        last_ctrl = now;
+
+        uint32_t e0;
+        uint32_t e1;
+        encoders_read(&e0, &e1);
+        if (e0 != prev_e0 || e1 != prev_e1) {
+            prev_e0 = e0;
+            prev_e1 = e1;
+            last_move = now;
+        }
+
+        if ((now - last_move) >= COAST_STOP_MS || (now - coast_start) >= COAST_TIMEOUT_MS) {
+            break;
+        }
+
+        int16_t coast_pos = 0;
+        if (line_read(&coast_pos)) {
+            if (coast_pos >= COAST_DRIFT_THRESH) {
+                motors_nudge((int8_t)STEER_SIGN);
+            } else if (coast_pos <= -COAST_DRIFT_THRESH) {
+                motors_nudge((int8_t)-STEER_SIGN);
+            } else {
+                motors_coast();
+            }
+        } else {
+            motors_coast();
+        }
+    }
+
+    motors_coast();
 }
 
 int main(void) {
