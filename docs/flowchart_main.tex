@@ -1,0 +1,395 @@
+\documentclass[tikz,border=16pt]{standalone}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usetikzlibrary{shapes.geometric, shapes.misc, arrows.meta, positioning, calc, fit}
+
+\colorlet{amber}{orange!70!yellow}
+
+% ISO 5807 flowchart styles (clean academic LaTeX/TikZ)
+\tikzset{
+  >=Stealth,
+  font=\sffamily\small,
+  flowline/.style={draw=black!85, line width=0.85pt, ->},
+  plainline/.style={draw=black!85, line width=0.85pt},
+  coltitle/.style={font=\sffamily\bfseries\normalsize, text=black!90, align=center},
+  terminator/.style={
+    rounded rectangle,
+    draw=black!85,
+    fill=black!5,
+    line width=0.85pt,
+    minimum width=2.8cm,
+    minimum height=0.76cm,
+    align=center,
+    inner xsep=10pt,
+    inner ysep=5pt,
+    font=\sffamily\bfseries\small
+  },
+  process/.style={
+    rectangle,
+    draw=black!85,
+    fill=white,
+    line width=0.85pt,
+    minimum width=4.4cm,
+    minimum height=0.82cm,
+    text width=4.15cm,
+    align=center,
+    inner xsep=6pt,
+    inner ysep=6pt
+  },
+  subroutine/.style={
+    rectangle,
+    draw=black!85,
+    fill=blue!4,
+    line width=0.85pt,
+    minimum width=4.4cm,
+    minimum height=0.82cm,
+    text width=3.8cm,
+    align=center,
+    inner xsep=10pt,
+    inner ysep=6pt,
+    path picture={
+      \draw[black!85, line width=0.85pt]
+        ([xshift=5.5pt]path picture bounding box.north west) -- ([xshift=5.5pt]path picture bounding box.south west)
+        ([xshift=-5.5pt]path picture bounding box.north east) -- ([xshift=-5.5pt]path picture bounding box.south east);
+    }
+  },
+  decision/.style={
+    diamond,
+    aspect=2.15,
+    draw=black!85,
+    fill=amber!6,
+    line width=0.85pt,
+    minimum width=3.2cm,
+    inner xsep=3pt,
+    inner ysep=3pt,
+    align=center
+  },
+  lbl/.style={font=\sffamily\scriptsize\bfseries, text=black!85, inner sep=2pt},
+  groupbox/.style={
+    draw=black!30,
+    dashed,
+    line width=0.75pt,
+    rounded corners=5pt,
+    inner sep=11pt
+  }
+}
+
+\begin{document}
+\begin{tikzpicture}[node distance=0.58cm and 1.2cm]
+
+% ==============================================================================
+% COLUNA 1: PROGRAMA PRINCIPAL (main)
+% ==============================================================================
+\node[coltitle] (t1) at (0, 0) {Programa Principal\\\texttt{main()}};
+
+\node[terminator, below=0.45cm of t1] (m_start) {Início};
+
+\node[process, below=of m_start] (m_init) {%
+  Inicializar periféricos\\
+  {\scriptsize Timer1, Botão, ADC, Encoders,}\\
+  {\scriptsize Timer2 e interrupções (\texttt{sei()})}%
+};
+
+\node[decision, below=0.62cm of m_init] (m_boot) {Botão premido\\no arranque?};
+
+\node[subroutine, below=0.78cm of m_boot] (m_dump_ref) {\texttt{data\_dump\_mode()}\\{\scriptsize Envio CSV por UART}};
+
+\node[process, below=0.88cm of m_dump_ref] (m_coast) {Motores em roda livre\\{\scriptsize \texttt{motors\_coast()}}};
+
+\node[process, below=of m_coast] (m_btn) {Aguardar botão\\{\scriptsize \texttt{button\_wait()} (debounce 20 ms)}};
+
+\node[subroutine, below=of m_btn] (m_light) {\texttt{wait\_for\_start\_light()}\\{\scriptsize Deteção da partida}};
+
+\node[decision, below=0.62cm of m_light] (m_light_ok) {Luz de partida\\detetada?};
+
+\node[subroutine, below=0.78cm of m_light_ok] (m_run) {\texttt{run\_drag\_strip()}\\{\scriptsize Corrida, \textit{coast} e Flash}};
+
+% Arrows Column 1
+\draw[flowline] (m_start) -- (m_init);
+\draw[flowline] (m_init) -- (m_boot);
+\draw[flowline] (m_boot) -- node[lbl, right=2pt] {Sim} (m_dump_ref);
+
+% Boot "Não" bypasses dump to m_coast on the right
+\coordinate (m_right_bus) at ($(m_coast.east)+(0.7cm,0)$);
+\draw[flowline] (m_boot.east) -- (m_boot.east -| m_right_bus) node[lbl, above, pos=0.45] {Não}
+  |- (m_coast.east);
+
+\draw[flowline] (m_coast) -- (m_btn);
+\draw[flowline] (m_btn) -- (m_light);
+\draw[flowline] (m_light) -- (m_light_ok);
+\draw[flowline] (m_light_ok) -- node[lbl, right=2pt] {Sim} (m_run);
+
+% Light "Não" (cancelado) and post-run loop back to m_coast on the left
+\coordinate (m_loop_l) at ($(m_coast.west)+(-0.8cm,0)$);
+\draw[flowline] (m_light_ok.west) -- (m_light_ok.west -| m_loop_l) node[lbl, above, pos=0.45] {Não}
+  |- (m_coast.west);
+\draw[flowline] (m_run.south) -- ++(0,-0.45cm) -| (m_loop_l) -- (m_coast.west);
+
+
+% ==============================================================================
+% COLUNA 2: DETEÇÃO DA PARTIDA (wait_for_start_light)
+% ==============================================================================
+\node[coltitle] (t2) at (7.3, 0) {Deteção da Partida\\\texttt{wait\_for\_start\_light()}};
+
+\node[terminator, below=0.45cm of t2] (l_start) {Início};
+
+\node[process, below=of l_start] (l_cal) {%
+  Calibrar luz ambiente\\
+  {\scriptsize Média TEMT6000 (200 ms, 2 ms/amostra)}%
+};
+
+\node[process, below=of l_cal] (l_ema_init) {%
+  Inicializar linha de base EMA\\
+  {\scriptsize $\text{confirm} \gets 0$}%
+};
+
+\node[decision, below=0.72cm of l_ema_init] (l_btn) {Botão\\premido?};
+
+\node[process, below=0.68cm of l_btn] (l_read) {%
+  Ler TEMT6000 (\texttt{ADC1})\\
+  {\scriptsize Período de amostragem: 2 ms}%
+};
+
+\node[decision, below=0.62cm of l_read] (l_thresh) {$\text{luz} > \text{base} + 112$?};
+
+\node[process, below=0.68cm of l_thresh] (l_inc) {%
+  Incrementar confirmação\\
+  {\scriptsize $\text{confirm} \gets \text{confirm} + 1$}%
+};
+
+\node[decision, below=0.62cm of l_inc] (l_conf) {$\text{confirm} \ge 2$?};
+
+\node[terminator, below=0.7cm of l_conf] (l_ret1) {Retornar 1 (Partida)};
+
+% Side boxes for Column 2
+\node[terminator, right=0.8cm of l_btn, minimum width=2.2cm] (l_ret0) {Retornar 0};
+\node[process, right=0.7cm of l_thresh, minimum width=2.75cm, text width=2.55cm] (l_ema_upd) {%
+  $\text{confirm} \gets 0$\\
+  {\scriptsize Atualizar base EMA\\($\alpha = 1/64$)}%
+};
+
+% Arrows Column 2
+\draw[flowline] (l_start) -- (l_cal);
+\draw[flowline] (l_cal) -- (l_ema_init);
+\draw[flowline] (l_ema_init) -- (l_btn);
+\draw[flowline] (l_btn) -- node[lbl, above=2pt] {Sim} (l_ret0);
+\draw[flowline] (l_btn) -- node[lbl, right=2pt] {Não} (l_read);
+\draw[flowline] (l_read) -- (l_thresh);
+\draw[flowline] (l_thresh) -- node[lbl, right=2pt] {Sim} (l_inc);
+\draw[flowline] (l_thresh) -- node[lbl, above=2pt] {Não} (l_ema_upd);
+\draw[flowline] (l_inc) -- (l_conf);
+\draw[flowline] (l_conf) -- node[lbl, right=2pt] {Sim} (l_ret1);
+
+% Loop backs in Column 2 (clear of l_ret0!)
+\coordinate (l_top_join) at ($(l_ema_init.south)!0.5!(l_btn.north)$);
+\coordinate (l_right_bus) at ($(l_ema_upd.east)+(0.45cm,0)$);
+\draw[flowline] (l_ema_upd.east) -- (l_right_bus) |- (l_top_join);
+\draw[flowline] (l_conf.west) -- ++(-0.75cm,0) node[lbl, above, pos=0.45] {Não}
+  |- (l_top_join);
+
+
+% ==============================================================================
+% COLUNA 3: CORRIDA — TRAÇÃO E GRAVAÇÃO (run_drag_strip)
+% ==============================================================================
+\node[coltitle] (t3) at (17.0, 0) {Corrida e Controlo PD\\\texttt{run\_drag\_strip()}};
+
+\node[terminator, below=0.45cm of t3] (r_start) {Início};
+
+\node[process, below=of r_start] (r_rst) {%
+  Reiniciar encoders e registo RAM\\
+  {\scriptsize \texttt{encoders\_reset()}, \texttt{log\_reset()}}%
+};
+
+\node[decision, below=0.72cm of r_rst] (r_abort) {Botão premido\\(abortar)?};
+
+\node[decision, below=0.62cm of r_abort] (r_dist) {Ciclo 5 ms:\\$\text{dist} \ge 9250\text{ mm}$?};
+
+\node[process, below=0.68cm of r_dist] (r_ramp) {%
+  Rampa de arranque\\
+  {\scriptsize \textit{Duty} base: $15\% \to 100\%$ ($t < 200\text{ ms}$); depois $100\%$}%
+};
+
+\node[process, below=0.5cm of r_ramp] (r_line) {%
+  Ler barra IV (3 canais centrais)\\
+  {\scriptsize Centroide $\text{pos} \in [-1000,+1000]$;\\se perdida: $\text{pos} \gets \frac{3}{4}\,\text{pos}$}%
+};
+
+\node[process, below=0.5cm of r_line] (r_pd) {%
+  Controlador PD e repartição\\
+  {\scriptsize $\text{steer} = (250\,\text{pos} + 600\,\Delta\text{pos})/1000$\\$d_1 = \text{base}+\text{steer},\;\; d_2 = \text{base}-\text{steer}$}%
+};
+
+\node[process, below=0.5cm of r_pd] (r_drv) {%
+  Atuar motores e registar RAM\\
+  {\scriptsize \texttt{motors\_drive($d_1,d_2$)}; \texttt{log\_record()} (100 ms)}%
+};
+
+\node[process, below=0.82cm of r_drv] (r_coast_stop) {Cortar tração: \texttt{motors\_coast()}};
+
+\node[decision, below=0.58cm of r_coast_stop] (r_was_ab) {Corrida\\abortada?};
+
+\node[subroutine, below=0.66cm of r_was_ab] (r_coast_sub) {Fase de \textit{Coast}\\{\scriptsize Desaceleração e deriva}};
+
+\node[process, below=0.62cm of r_coast_sub] (r_flash) {%
+  Se $\text{count} > 0$: gravar em Flash\\
+  {\scriptsize \texttt{log\_save\_flash()} em \texttt{0x6000} (12 páginas)}%
+};
+
+\node[terminator, below=0.55cm of r_flash] (r_end) {Fim};
+
+% Arrows Column 3
+\draw[flowline] (r_start) -- (r_rst);
+\draw[flowline] (r_rst) -- (r_abort);
+\draw[flowline] (r_abort) -- node[lbl, right=2pt] {Não} (r_dist);
+\draw[flowline] (r_dist) -- node[lbl, right=2pt] {Não} (r_ramp);
+\draw[flowline] (r_ramp) -- (r_line);
+\draw[flowline] (r_line) -- (r_pd);
+\draw[flowline] (r_pd) -- (r_drv);
+
+% 5 ms traction loop back on the left
+\coordinate (r_loop_l) at ($(r_ramp.west)+(-0.75cm,0)$);
+\coordinate (r_top_join) at ($(r_rst.south)!0.5!(r_abort.north)$);
+\draw[flowline] (r_drv.south) -- ++(0,-0.32cm) -| (r_loop_l) |- (r_top_join);
+
+% Abort "Sim" and Distance "Sim" cleanly separated on the right side
+\coordinate (r_exit_r1) at ($(r_dist.east)+(0.75cm,0)$);
+\coordinate (r_exit_r2) at ($(r_dist.east)+(1.2cm,0)$);
+\draw[flowline] (r_dist.east) -- (r_exit_r1) node[lbl, above, pos=0.45] {Sim}
+  |- ([yshift=4pt]r_coast_stop.east);
+\draw[flowline] (r_abort.east) -- (r_abort.east -| r_exit_r2) node[lbl, above, pos=0.35] {Sim}
+  |- ([yshift=-4pt]r_coast_stop.east);
+
+\draw[flowline] (r_coast_stop) -- (r_was_ab);
+\draw[flowline] (r_was_ab) -- node[lbl, right=2pt] {Não} (r_coast_sub);
+\draw[flowline] (r_coast_sub) -- (r_flash);
+
+% Aborted "Sim" skips coast phase directly to r_flash
+\draw[flowline] (r_was_ab.east) -- (r_was_ab.east -| r_exit_r1) node[lbl, above, pos=0.35] {Sim}
+  |- (r_flash.east);
+
+\draw[flowline] (r_flash) -- (r_end);
+
+
+% ==============================================================================
+% COLUNA 4 (TOPO): FASE DE COAST
+% ==============================================================================
+\node[coltitle] (t4) at (25.3, 0) {Fase de Desaceleração\\\textit{Coast} (em \texttt{run\_drag\_strip})};
+
+\node[terminator, below=0.45cm of t4] (c_start) {Início};
+
+\node[decision, below=0.68cm of c_start, aspect=2.0] (c_stop) {%
+  Ciclo 5 ms: botão,\\
+  parado $\ge 250\text{ ms}$ ou\\
+  $t \ge 2500\text{ ms}$?%
+};
+
+\node[process, below=0.68cm of c_stop] (c_read) {%
+  Ler linha IV e registar RAM\\
+  {\scriptsize \texttt{line\_read()}; \texttt{log\_record()} (100 ms)}%
+};
+
+\node[decision, below=0.62cm of c_read] (c_drift) {Linha visível e\\$|\text{pos}| \ge 400$?};
+
+\node[process, below=0.68cm of c_drift] (c_nudge) {%
+  Pulso corretivo (100\% \textit{duty})\\
+  {\scriptsize \texttt{motors\_nudge()} só no motor exterior}%
+};
+
+\node[process, right=0.7cm of c_drift, minimum width=2.65cm, text width=2.45cm] (c_free) {%
+  Roda livre\\
+  {\scriptsize \texttt{motors\_coast()}}%
+};
+
+\node[process, below=0.85cm of c_nudge] (c_end_coast) {\texttt{motors\_coast()}};
+\node[terminator, below=0.55cm of c_end_coast] (c_end) {Fim};
+
+% Arrows Coast
+\draw[flowline] (c_start) -- (c_stop);
+\draw[flowline] (c_stop) -- node[lbl, right=2pt] {Não} (c_read);
+\draw[flowline] (c_read) -- (c_drift);
+\draw[flowline] (c_drift) -- node[lbl, right=2pt] {Sim} (c_nudge);
+\draw[flowline] (c_drift) -- node[lbl, above=2pt] {Não} (c_free);
+
+% Loop back from c_nudge and c_free to top of c_stop (clear of c_stop.west!)
+\coordinate (c_loop_l) at ($(c_stop.west)+(-0.55cm,0)$);
+\coordinate (c_top_join) at ($(c_start.south)!0.5!(c_stop.north)$);
+\draw[flowline] (c_nudge.south) -- ++(0,-0.35cm) -| (c_loop_l) |- (c_top_join);
+\draw[plainline] (c_free.south) |- ($(c_nudge.south)+(0,-0.35cm)$);
+
+% Stop "Sim" routes cleanly past c_free.east down to c_end_coast
+\coordinate (c_right_bus) at ($(c_free.east)+(0.55cm,0)$);
+\draw[flowline] (c_stop.east) -- (c_stop.east -| c_right_bus) node[lbl, above, pos=0.35] {Sim}
+  |- (c_end_coast.east);
+\draw[flowline] (c_end_coast) -- (c_end);
+
+
+% ==============================================================================
+% COLUNA 4 (FUNDO): MODO DUMP
+% ==============================================================================
+\node[coltitle, below=1.15cm of c_end] (t5) {Modo \textit{Dump}\\\texttt{data\_dump\_mode()}};
+
+\node[terminator, below=0.4cm of t5] (d_start) {Início};
+
+\node[process, below=0.52cm of d_start] (d_init) {%
+  \texttt{motors\_coast()}; \texttt{uart\_init()}\\
+  {\scriptsize 115200 baud, 8N1; aguardar largar botão}%
+};
+
+\node[process, below=0.55cm of d_init] (d_send) {%
+  Ler Flash e enviar CSV\\
+  {\scriptsize \texttt{log\_dump\_serial()} via CP2102}%
+};
+
+\node[process, below=0.52cm of d_send] (d_wait) {Aguardar botão (\texttt{button\_wait()})};
+
+\draw[flowline] (d_start) -- (d_init);
+\draw[flowline] (d_init) -- (d_send);
+\draw[flowline] (d_send) -- (d_wait);
+\draw[flowline] (d_wait.west) -- ++(-0.65cm,0) |- (d_send.west);
+
+
+% ==============================================================================
+% FUNDO ESQUERDA (SOB COLUNAS 1 E 2): ROTINAS DE INTERRUPÇÃO (ISRs)
+% ==============================================================================
+\node[coltitle] (t6) at (3.9, -19.9) {Rotinas de Interrupção (ISRs em paralelo)};
+
+% ISR Timer2 (left)
+\node[terminator, below left=0.55cm and 0.4cm of t6, minimum width=3.1cm] (i2_start) {\texttt{TIMER2\_COMPA}};
+\node[process, below=0.48cm of i2_start, minimum width=3.7cm, text width=3.5cm] (i2_inc) {%
+  Período 1 ms (1 kHz)\\
+  {\scriptsize $\text{g\_ms} \gets \text{g\_ms} + 1$}%
+};
+\node[decision, below=0.52cm of i2_inc, minimum width=2.7cm] (i2_500) {500 ms?};
+\node[process, below=0.55cm of i2_500, minimum width=3.7cm, text width=3.5cm] (i2_led) {%
+  Alternar LED \texttt{PD7}\\
+  {\scriptsize Sinal 1 Hz}%
+};
+\node[terminator, below=0.52cm of i2_led, minimum width=2.0cm] (i2_end) {Fim};
+
+\draw[flowline] (i2_start) -- (i2_inc);
+\draw[flowline] (i2_inc) -- (i2_500);
+\draw[flowline] (i2_500) -- node[lbl, right=2pt] {Sim} (i2_led);
+\draw[flowline] (i2_led) -- (i2_end);
+\coordinate (i2_bypass) at ($(i2_inc.west)+(-0.5cm,0)$);
+\draw[flowline] (i2_500.west) -- (i2_500.west -| i2_bypass) node[lbl, above, pos=0.45] {Não}
+  |- (i2_end.west);
+
+% ISR INT0/INT1 (right)
+\node[terminator, below right=0.55cm and 0.4cm of t6, minimum width=3.1cm] (ie_start) {\texttt{INT0} / \texttt{INT1}};
+\node[process, below=0.48cm of ie_start, minimum width=3.9cm, text width=3.7cm] (ie_inc) {%
+  Qualquer flanco lógico\\
+  {\scriptsize \texttt{PD2} (M1): \texttt{enc\_edges[0]++}\\\texttt{PD3} (M2): \texttt{enc\_edges[1]++}}%
+};
+\node[terminator, below=0.52cm of ie_inc, minimum width=2.0cm] (ie_end) {Fim};
+
+\draw[flowline] (ie_start) -- (ie_inc);
+\draw[flowline] (ie_inc) -- (ie_end);
+
+% Dashed box around ISRs
+\node[groupbox, fit=(t6) (i2_start) (i2_end) (i2_bypass) (ie_start) (ie_inc) (ie_end)] {};
+
+\end{tikzpicture}
+\end{document}
