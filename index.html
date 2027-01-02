@@ -333,8 +333,133 @@
 	</TR>
 	<TR>
 		<TD COLSPAN=12 WIDTH=100% VALIGN=TOP BGCOLOR="#eeeeee">
-<P ALIGN=JUSTIFY STYLE="margin: 0.3cm 1cm">Os testes individuais permitiram validar a posição do sensor de luminosidade, identificar as limitações do MPU6050, confirmar a frequência dos encoders e evidenciar a necessidade de substituir o L298N.</P>
-<P ALIGN=JUSTIFY STYLE="margin: 0.3cm 1cm"><SPAN STYLE="background: #ffff00">[POR COMPLETAR: resultados em pista: distância percorrida, tempo, desvio em relação à faixa central, distância a que parou depois do final da pista e uma tabela com várias corridas]</SPAN></P>
+<P ALIGN=JUSTIFY STYLE="margin: 0.3cm 1cm">Os testes individuais em bancada permitiram validar a posição do sensor de luminosidade, identificar as limitações do MPU6050, confirmar a frequência dos encoders e evidenciar a necessidade de substituir o L298N pelos controladores BTS7960. Concluída a integração, o protótipo foi submetido a <B>21 ensaios completos em pista</B> (<CODE>run_001</CODE> a <CODE>run_021</CODE>), recolhendo a telemetria armazenada na memória <I>flash</I> interna através da porta série (<CODE>CP2102</CODE>) e analisando cada corrida com a ferramenta <CODE>photofinish</CODE> (<CODE>tools/photofinish/</CODE>).</P>
+
+<P STYLE="margin: 0.6cm 1cm 0.3cm 1cm"><FONT SIZE=4><B>Evolução e afinação em pista</B></FONT></P>
+<P ALIGN=JUSTIFY STYLE="margin: 0.3cm 1cm">A análise sistemática dos registos de velocidade, contagem dos encoders, posição da linha e atuação do controlador permitiu identificar e resolver os principais fatores limitadores do desempenho:</P>
+<UL STYLE="margin-left: 1cm; margin-right: 1cm">
+<LI><P ALIGN=JUSTIFY><B>Correção do mapeamento ADC e estabilização do seguimento:</B> os ensaios iniciais (<CODE>run_001</CODE> a <CODE>run_003</CODE>) apresentaram oscilações acentuadas e perda da linha. A inspeção dos registos e do esquema da PCB revelou a troca entre os canais <CODE>IR3</CODE> (<CODE>ADC2</CODE>) e <CODE>IR4</CODE> (<CODE>ADC3</CODE>); corrigida a atribuição em firmware e introduzida uma derivada filtrada por média móvel exponencial (EMA) com mistura diferencial apenas por subtração no motor interior à velocidade máxima, o veículo passou a completar os 10 m de forma consistente;</P>
+<LI><P ALIGN=JUSTIFY><B>Remoção dos impulsos em roda livre e corredor de dois sensores:</B> nos ensaios <CODE>run_005</CODE> a <CODE>run_008</CODE>, os impulsos corretivos a 100% aplicados em roda livre (<CODE>motors_nudge()</CODE>) provocavam desvios laterais bruscos após a meta e aumentavam a dispersão da distância de paragem, pelo que foram eliminados. A partir de <CODE>run_017</CODE>, o seguimento de linha passou a operar em modo de corredor apenas com os sensores laterais (<CODE>IR2</CODE> e <CODE>IR4</CODE>, ignorando <CODE>IR3</CODE>) e, na versão final, com o termo derivativo atenuado para metade no regresso ao centro (<CODE>pos == 0</CODE>), evitando contra-impulsos que empurravam o robô de volta para a margem da faixa;</P>
+<LI><P ALIGN=JUSTIFY><B>Aferição da pista e travagem ativa pós-10 m:</B> após corrigir o comprimento da pista de ensaio para 10,00 m reais (<CODE>run_017</CODE> a <CODE>run_019</CODE>), mediu-se um desvio sistemático de odometria entre <CODE>+181</CODE> e <CODE>+186 mm</CODE> (~1,8%, associado à compressão dos pneus e ligeiro escorregamento em carga), e constatou-se que cortar a tração antes dos 10 m para imobilizar em roda livre custava mais de 150 ms no tempo final. Na configuração definitiva (<CODE>run_020</CODE> e <CODE>run_021</CODE>), reduziu-se a rampa de arranque de 200 ms para <B>100 ms</B>, elevou-se o corte de tração para <CODE>TARGET_DIST_MM = 10000 mm</CODE> e substituiu-se a desaceleração livre por <B>travagem ativa</B> em rampa linear de PWM (100% até 0% em 200 ms com <CODE>EN</CODE> ativo), complementada por proteção contra bloqueio de rodas (300 ms) e <I>debounce</I> de 20 ms no botão de aborto.</P>
+</UL>
+
+<P STYLE="margin: 0.6cm 1cm 0.3cm 1cm"><FONT SIZE=4><B>Resultados das corridas em pista</B></FONT></P>
+<P ALIGN=JUSTIFY STYLE="margin: 0.3cm 1cm">A tabela 1 resume ensaios representativos das várias etapas de afinação, desde os testes iniciais até à versão final do firmware. O desvio lateral é expresso pelo valor eficaz (RMS) de <CODE>line_pos</CODE> (escala de &minus;1000 a +1000, onde 0 corresponde ao alinhamento central). Nos ensaios <CODE>run_017</CODE> a <CODE>run_019</CODE>, a distância medida manualmente a fita métrica confirmou o desvio constante de odometria de ~184 mm face aos encoders; nos ensaios finais (<CODE>run_020</CODE> e <CODE>run_021</CODE>), com travagem ativa, o veículo parou consistentemente dentro da janela de pontuação máxima (entre 10,00 m e 10,50 m).</P>
+
+<TABLE ALIGN=CENTER WIDTH=92% CELLPADDING=6 CELLSPACING=0 STYLE="border-collapse: collapse; margin-top: 0.3cm; margin-bottom: 0.2cm; background: #ffffff; font-size: 92%">
+<TR BGCOLOR="#0099ff">
+<TH STYLE="border: 1px solid #000000; color: #ffffff">Corrida</TH>
+<TH STYLE="border: 1px solid #000000; color: #ffffff">Tempo 10 m (s)</TH>
+<TH STYLE="border: 1px solid #000000; color: #ffffff">Vel. máx. (m/s)</TH>
+<TH STYLE="border: 1px solid #000000; color: #ffffff">Dist. encoders (mm)</TH>
+<TH STYLE="border: 1px solid #000000; color: #ffffff">Pós-10 m enc. (mm)</TH>
+<TH STYLE="border: 1px solid #000000; color: #ffffff">Pós-10 m real (mm)</TH>
+<TH STYLE="border: 1px solid #000000; color: #ffffff">Desvio linha (RMS)</TH>
+<TH STYLE="border: 1px solid #000000; color: #ffffff">Fase / Observações</TH>
+</TR>
+<TR>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><CODE>run_001</CODE></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">&mdash;</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">1,95</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">9910</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">&minus;90</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">0</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">416</TD>
+<TD STYLE="border: 1px solid #000000">Inicial (canais ADC trocados; perdeu a linha)</TD>
+</TR>
+<TR BGCOLOR="#f7f7f7">
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><CODE>run_005</CODE></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">5,868</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">1,84</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">10445</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">+445</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">+460*</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">527</TD>
+<TD STYLE="border: 1px solid #000000">ADC corrigido; guinada no fim por <CODE>motors_nudge</CODE></TD>
+</TR>
+<TR>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><CODE>run_008</CODE></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">5,984</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">1,82</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">10178</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">+178</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">+184*</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">618</TD>
+<TD STYLE="border: 1px solid #000000">Roda livre sem guinada; boa distância de paragem</TD>
+</TR>
+<TR BGCOLOR="#f7f7f7">
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><CODE>run_012</CODE></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">5,945</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">1,84</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">10230</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">+230</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">+240*</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">546</TD>
+<TD STYLE="border: 1px solid #000000">PD 3 sensores sem integral; encostado ao sensor esq.</TD>
+</TR>
+<TR>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><CODE>run_017</CODE></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">6,176</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">1,77</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">10141</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">+141</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">&minus;40</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">757</TD>
+<TD STYLE="border: 1px solid #000000">Pista 10 m aferida; corredor 2 sensores, paragem curta</TD>
+</TR>
+<TR BGCOLOR="#f7f7f7">
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><CODE>run_018</CODE></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">6,150</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">1,78</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">10174</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">+174</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">&minus;11</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">831</TD>
+<TD STYLE="border: 1px solid #000000">Pista 10 m aferida; curvas suaves, paragem curta</TD>
+</TR>
+<TR>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><CODE>run_019</CODE></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">6,172</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">1,77</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">10130</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">+130</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">&minus;56</TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000">801</TD>
+<TD STYLE="border: 1px solid #000000">Pista 10 m aferida; erro odometria constante (+186 mm)</TD>
+</TR>
+<TR BGCOLOR="#e6f4ff">
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><B><CODE>run_020</CODE></B></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><B>5,789</B></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><B>1,84</B></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><B>10282</B></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><B>+282</B></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><B>~+98&dagger;</B></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><B>718</B></TD>
+<TD STYLE="border: 1px solid #000000"><B>Firmware final (arranque 100 ms + travagem ativa)</B></TD>
+</TR>
+<TR BGCOLOR="#e6f4ff">
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><B><CODE>run_021</CODE></B></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><B>5,823</B></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><B>1,84</B></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><B>10276</B></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><B>+276</B></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><B>~+92&dagger;</B></TD>
+<TD ALIGN=CENTER STYLE="border: 1px solid #000000"><B>750</B></TD>
+<TD STYLE="border: 1px solid #000000"><B>Firmware final (trajetória suave e paragem repetível)</B></TD>
+</TR>
+</TABLE>
+<P ALIGN=CENTER STYLE="margin: 0.1cm 1cm 0.1cm 1cm"><FONT SIZE=2>* Ensaios realizados antes da aferição final dos 20 cm em falta na pista de treino. &dagger; Paragem real estimada subtraindo o desvio de odometria medido em <CODE>run_017</CODE>&ndash;<CODE>run_019</CODE> (+184 mm em média), confirmada visualmente após a meta.</FONT></P>
+<P ALIGN=CENTER STYLE="margin-bottom: 0.5cm"><I>Tabela 1 - Evolução dos resultados em pista ao longo da calibração do firmware</I></P>
+
+<P STYLE="margin: 0.6cm 1cm 0.3cm 1cm"><FONT SIZE=4><B>Desempenho final obtido</B></FONT></P>
+<P ALIGN=JUSTIFY STYLE="margin: 0.3cm 1cm">Na configuração final (<CODE>run_020</CODE> e <CODE>run_021</CODE>), o Dragster cumpriu todos os objetivos propostos com elevada repetibilidade:</P>
+<UL STYLE="margin-left: 1cm; margin-right: 1cm">
+<LI><P ALIGN=JUSTIFY><B>Tempo e velocidade:</B> completou os 10 m em <B>5,789 s</B> (<CODE>run_020</CODE>) e <B>5,823 s</B> (<CODE>run_021</CODE>), reduzindo o tempo em cerca de <B>370 ms</B> face aos ensaios anteriores em roda livre na mesma pista (<CODE>6,150 s</CODE> a <CODE>6,176 s</CODE>). A velocidade de ponta atingiu <B>1,84 m/s</B>, com aceleração inicial de <B>1,33</B> a <B>1,34 m/s</B> logo aos 200 ms e sem patinagem (contagens dos encoders praticamente idênticas: 293/294 e 290/290 flancos);</P>
+<LI><P ALIGN=JUSTIFY><B>Alinhamento à faixa central:</B> a atenuação do termo derivativo no regresso ao corredor central reduziu a atuação média absoluta (<CODE>|pd_steer|</CODE>) de ~101 para <B>77</B> a <B>88</B> (em 1000) e baixou o erro RMS de <CODE>line_pos</CODE> para <B>718</B> e <B>750</B> (num modo binário de corredor em que o centro livre corresponde a 0 e cada sensor lateral a &plusmn;1000). Durante toda a fase de travagem, o robô manteve <CODE>line_pos = 0</CODE> até à imobilização;</P>
+<LI><P ALIGN=JUSTIFY><B>Paragem após o final da pista:</B> a travagem ativa em rampa linear de 200 ms imobilizou o veículo de forma progressiva, sem bloqueio de rodas, numa distância de travagem de ~264 a 315 mm. A distância total registada pelos encoders foi de <B>10282 mm</B> (<CODE>+282 mm</CODE>) e <B>10276 mm</B> (<CODE>+276 mm</CODE>) &mdash; uma diferença de apenas <B>6 mm</B> entre corridas &mdash; correspondendo a uma paragem física cerca de <B>90 a 100 mm depois da linha dos 10,00 m</B>, dentro da zona de pontuação máxima (10,00 m a 10,50 m);</P>
+<LI><P ALIGN=JUSTIFY><B>Recursos no microcontrolador:</B> o firmware final compilado ocupa <B>4126 bytes</B> de memória <I>flash</I> (<B>12,6%</B>) e <B>1630 bytes</B> de SRAM (<B>79,6%</B>, incluindo o <I>buffer</I> de 1536 bytes para 109 amostras de telemetria), mantendo a rotina de gravação em <I>flash</I> isolada na secção <CODE>.bootloader</CODE> (<CODE>0x7000</CODE>) e sem avisos de compilação (<CODE>-Wall -Wextra</CODE>).</P>
+</UL>
+
 <P ALIGN=CENTER STYLE="margin: 0.5cm 1cm 0.1cm 1cm"><SPAN STYLE="background: #ffff00">[POR COMPLETAR: vídeo de demonstração]</SPAN></P>
 <P ALIGN=CENTER STYLE="margin-bottom: 0.6cm"><I>Fig. 7 - Dragster em funcionamento</I></P>
 </TD>
