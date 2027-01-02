@@ -61,7 +61,6 @@
 
 #define ADC_CH_IR_LEFT      0U
 #define ADC_CH_LIGHT        1U
-#define ADC_CH_IR_MID       2U
 #define ADC_CH_IR_RIGHT     3U
 #define ADC_DIDR0_MASK      ((1U << ADC0D) | (1U << ADC1D) | (1U << ADC2D) | (1U << ADC3D))
 #define ADC_REF_BITS        (1U << REFS0)
@@ -82,7 +81,7 @@
 #define LAUNCH_RAMP_MS        200U
 #define WHEEL_CIRC_TENTHS_MM  2042UL
 #define WHEEL_CPR             338UL
-#define TARGET_DIST_MM        9250UL
+#define TARGET_DIST_MM        9150UL
 #define COAST_STOP_MS         250U
 #define COAST_TIMEOUT_MS      2500U
 #define LIGHT_AMBIENT_MS      200U
@@ -93,12 +92,11 @@
 #define LINE_BG               973U
 #define LINE_DARK             100U
 #define LINE_LOST_SUM         250U
-#define LINE_LOST_HOLD_TICKS  60U
 #define CTRL_PERIOD_MS        5U
-#define STEER_KP              105L
-#define STEER_KD              180L
+#define STEER_KP              120L
+#define STEER_KD              240L
 #define STEER_D_TAU_TICKS     8L
-#define STEER_MAX             230L
+#define STEER_MAX             300L
 #define STEER_SIGN            1L
 
 #define UART_UBRR             16U
@@ -347,11 +345,11 @@ static uint16_t ir_strength(uint16_t raw) {
 
 static uint8_t line_read(int16_t *pos) {
     uint16_t left  = ir_strength(adc_read(ADC_CH_IR_LEFT));
-    uint16_t mid   = ir_strength(adc_read(ADC_CH_IR_MID));
     uint16_t right = ir_strength(adc_read(ADC_CH_IR_RIGHT));
-    uint16_t sum   = left + mid + right;
+    uint16_t sum   = left + right;
 
     if (sum < LINE_LOST_SUM) {
+        *pos = 0;
         return 0U;
     }
 
@@ -559,7 +557,6 @@ static void run_drag_strip(void) {
     uint32_t last_ctrl = start;
     int16_t pos = 0;
     int32_t pos_smooth_acc = 0L;
-    uint8_t lost_ticks = 0U;
     uint8_t aborted = 0U;
 
     log_reset(start);
@@ -587,14 +584,7 @@ static void run_drag_strip(void) {
             base = (uint16_t)(DUTY_MIN + (((uint32_t)(RUN_DUTY - DUTY_MIN) * elapsed) / LAUNCH_RAMP_MS));
         }
 
-        uint8_t seen = line_read(&pos);
-        if (seen) {
-            lost_ticks = 0U;
-        } else if (lost_ticks < LINE_LOST_HOLD_TICKS) {
-            lost_ticks++;
-        } else {
-            pos = (int16_t)((pos * 3) / 4);
-        }
+        (void)line_read(&pos);
 
         int16_t pos_smooth = (int16_t)(pos_smooth_acc / STEER_D_TAU_TICKS);
         int16_t d_lead = (int16_t)(pos - pos_smooth);
