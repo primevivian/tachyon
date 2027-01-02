@@ -155,13 +155,13 @@
 <P ALIGN=JUSTIFY STYLE="margin: 0.3cm 1cm">No âmbito da disciplina “Laboratório de Sistemas” (LABSI), da Licenciatura em Engenharia Eletrotécnica e de Computadores do ISEP, foi-nos proposto o desenvolvimento e implementação de um protótipo funcional baseado num microcontrolador.</P>
 <P ALIGN=JUSTIFY STYLE="margin: 0.3cm 1cm">Após alguma discussão, análise e planeamento, escolhemos desenvolver um <B>Dragster</B>: um veículo autónomo que aguarda o sinal luminoso de partida, percorre a pista de corrida mantendo-se alinhado com a faixa central e imobiliza-se o mais perto possível depois do final da pista. Por opção do grupo, regista também os dados estatísticos da corrida.</P>
 <P STYLE="margin: 0.6cm 1cm 0.3cm 1cm"><FONT SIZE=4><B>Objetivos</B></FONT></P>
+<P ALIGN=JUSTIFY STYLE="margin: 0.3cm 1cm">Para além dos requisitos funcionais base do veículo (detetar o sinal luminoso de partida, controlar dois motores DC por PWM, manter o alinhamento à faixa central, parar após a meta e registar dados da corrida), foram definidos os seguintes objetivos específicos de projeto:</P>
 <UL STYLE="margin-left: 1cm; margin-right: 1cm">
-<LI><P ALIGN=JUSTIFY>Detetar a luz que indica o início da corrida;</P>
-<LI><P ALIGN=JUSTIFY>Controlar a velocidade de dois motores DC por PWM;</P>
-<LI><P ALIGN=JUSTIFY>Estimar a posição do veículo através dos encoders;</P>
-<LI><P ALIGN=JUSTIFY>Manter o alinhamento relativamente à faixa central da pista;</P>
-<LI><P ALIGN=JUSTIFY>Parar o mais perto possível depois do final da pista;
-<LI><P ALIGN=JUSTIFY>Como funcionalidade adicional, por opção do grupo, guardar dados relativos à corrida.</P>
+<LI><P ALIGN=JUSTIFY><B>OBJ-1 (Desempenho):</B> completar uma corrida válida de 10 m em menos de 6 s, imobilizando-se após a meta e antes dos 10,50 m;</P>
+<LI><P ALIGN=JUSTIFY><B>OBJ-2 (Fiabilidade):</B> realizar corridas consecutivas sem falhas mecânicas, permanecendo sempre dentro dos limites da pista;</P>
+<LI><P ALIGN=JUSTIFY><B>OBJ-3 (Peso e custo):</B> manter o peso total do robô abaixo de 1 kg e o orçamento total abaixo de 100 EUR;</P>
+<LI><P ALIGN=JUSTIFY><B>OBJ-4 (Tempo de resposta na partida):</B> iniciar o movimento em menos de 50 ms após a deteção do sinal luminoso de partida;</P>
+<LI><P ALIGN=JUSTIFY><B>OBJ-5 (Medição de percurso):</B> comparar as medições de velocidade do acelerómetro e dos encoders para eliminar erro e determinar com precisão a distância percorrida.</P>
 </UL>
 <P ALIGN=JUSTIFY STYLE="margin: 0.3cm 1cm">Até atingirmos a fase final, o processo envolveu pesquisa, testes individuais aos componentes, montagem e programação. Todas estas etapas são descritas ao longo deste relatório.</P>
 <P ALIGN=CENTER STYLE="margin: 0.5cm 1cm 0.1cm 1cm"><IMG SRC="docs/images/prototype-pictures/tachyon.jpg" ALT="Dragster: protótipo funcional" STYLE="max-width: 100%; max-height: 480px; width: auto; height: auto;" BORDER=0></P>
@@ -331,7 +331,11 @@
 	</TR>
 	<TR>
 		<TD COLSPAN=12 WIDTH=100% VALIGN=TOP BGCOLOR="#eeeeee">
-<P ALIGN=JUSTIFY STYLE="margin: 0.3cm 1cm">Os testes individuais em bancada permitiram validar a posição do sensor de luminosidade, identificar as limitações do MPU6050, confirmar a frequência dos encoders e evidenciar a necessidade de substituir o L298N pelos controladores BTS7960. Concluída a integração, o protótipo foi submetido a <B>21 ensaios completos em pista</B> (<CODE>run_001</CODE> a <CODE>run_021</CODE>), recolhendo a telemetria armazenada na memória <I>flash</I> interna através da porta série (<CODE>CP2102</CODE>) e analisando cada corrida com a ferramenta <CODE>photofinish</CODE> (<CODE>tools/photofinish/</CODE>).</P>
+<P ALIGN=JUSTIFY STYLE="margin: 0.3cm 1cm">Os testes individuais em bancada permitiram validar a posição do sensor de luminosidade, identificar as limitações do MPU6050, confirmar a frequência dos encoders e evidenciar a necessidade de substituir o L298N pelos controladores BTS7960. Concluída a integração, o protótipo foi submetido a <B>21 ensaios completos em pista</B> (<CODE>run_001</CODE> a <CODE>run_021</CODE>), recolhendo a telemetria armazenada na memória <I>flash</I> interna através da porta série (<CODE>CP2102</CODE>).</P>
+
+<P STYLE="margin: 0.6cm 1cm 0.3cm 1cm"><FONT SIZE=4><B>Software de visualização e análise de telemetria</B></FONT></P>
+<P ALIGN=JUSTIFY STYLE="margin: 0.3cm 1cm">Para facilitar a leitura dos resultados, acelerar a calibração e analisar a performance em pista, desenvolveu-se em Python a ferramenta <CODE>photofinish</CODE> (<CODE>tools/photofinish/</CODE>). Após cada ensaio, o software captura o <I>dump</I> CSV enviado pelo microcontrolador pela porta série (<CODE>CP2102</CODE>), associa ao registo da corrida a medição manual da paragem e as observações do teste, e calcula automaticamente as métricas principais: tempo interpolado aos 10 m, velocidade máxima, distância de desaceleração ou travagem, erro de odometria face à distância real, desvio RMS da linha (<CODE>line_pos</CODE>) e diferença acumulada entre encoders.</P>
+<P ALIGN=JUSTIFY STYLE="margin: 0.3cm 1cm">A ferramenta gera ainda uma página HTML interativa com gráficos comparativos de velocidade, distância, posição da linha e atuação do controlador (<CODE>pd_steer</CODE>), além de recomendações de ajuste para <CODE>TARGET_DIST_MM</CODE>. Esta visualização tornou direta a comparação entre alterações sucessivas no firmware e permitiu diagnosticar problemas difíceis de identificar apenas a olho nu, como a troca dos canais ADC, as guinadas causadas por <CODE>motors_nudge()</CODE>, o contra-impulso derivativo no regresso ao centro e o desvio sistemático de odometria.</P>
 
 <P STYLE="margin: 0.6cm 1cm 0.3cm 1cm"><FONT SIZE=4><B>Evolução e afinação em pista</B></FONT></P>
 <P ALIGN=JUSTIFY STYLE="margin: 0.3cm 1cm">A análise sistemática dos registos de velocidade, contagem dos encoders, posição da linha e atuação do controlador permitiu identificar e resolver os principais fatores limitadores do desempenho:</P>
