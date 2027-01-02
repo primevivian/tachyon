@@ -83,7 +83,6 @@
 #define WHEEL_CIRC_TENTHS_MM  2042UL
 #define WHEEL_CPR             338UL
 #define TARGET_DIST_MM        9250UL
-#define COAST_DRIFT_THRESH    400
 #define COAST_STOP_MS         250U
 #define COAST_TIMEOUT_MS      2500U
 #define LIGHT_AMBIENT_MS      200U
@@ -313,24 +312,6 @@ static void motors_drive(int32_t d1, int32_t d2) {
 
     M1_EN_PORT |= (uint8_t)(1U << M1_EN_BIT);
     M2_EN_PORT |= (uint8_t)(1U << M2_EN_BIT);
-}
-
-static void motors_nudge(int8_t dir) {
-    /* Pulse only the outer motor at 100% duty so V_supply >= back-EMF (no reverse braking current). */
-    M1_REV_PORT &= (uint8_t)~(1U << M1_REV_BIT);
-    M2_REV_PORT &= (uint8_t)~(1U << M2_REV_BIT);
-
-    if (dir > 0) {
-        M2_EN_PORT &= (uint8_t)~(1U << M2_EN_BIT);
-        M2_FWD_OCR = 0U;
-        M1_FWD_OCR = PWM_TOP;
-        M1_EN_PORT |= (uint8_t)(1U << M1_EN_BIT);
-    } else {
-        M1_EN_PORT &= (uint8_t)~(1U << M1_EN_BIT);
-        M1_FWD_OCR = 0U;
-        M2_FWD_OCR = PWM_TOP;
-        M2_EN_PORT |= (uint8_t)(1U << M2_EN_BIT);
-    }
 }
 
 static void adc_init(void) {
@@ -692,17 +673,7 @@ static void run_drag_strip(void) {
             }
 
             int16_t coast_pos = 0;
-            if (line_read(&coast_pos)) {
-                if (coast_pos >= COAST_DRIFT_THRESH) {
-                    motors_nudge((int8_t)STEER_SIGN);
-                } else if (coast_pos <= -COAST_DRIFT_THRESH) {
-                    motors_nudge((int8_t)-STEER_SIGN);
-                } else {
-                    motors_coast();
-                }
-            } else {
-                motors_coast();
-            }
+            (void)line_read(&coast_pos);
             log_record(now, start, coast_pos, 0);
         }
 
