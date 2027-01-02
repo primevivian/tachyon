@@ -57,3 +57,4 @@ Hold the push button (`PD4`) while powering on to enter serial **data dump mode*
 - [docs/design_notes.md](docs/design_notes.md) — Timer/pin allocation, flash logging constraints, and test bug reviews.
 - [docs/pinout.pdf](docs/pinout.pdf) ([docs/pinout.tex](docs/pinout.tex)) — Pin map and BTS7960 wiring.
 - [docs/parts_list.md](docs/parts_list.md) — Detailed bill of materials and dropped components.
+- [tools/README.md](tools/README.md) — `photofinish` telemetry capture, analysis, and visualization tool usage.
