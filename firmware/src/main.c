@@ -94,10 +94,12 @@
 #define LINE_BG               973U
 #define LINE_DARK             100U
 #define LINE_LOST_SUM         250U
+#define LINE_LOST_HOLD_TICKS  60U
 #define CTRL_PERIOD_MS        5U
-#define STEER_KP              250L
-#define STEER_KD              600L
-#define STEER_MAX             400L
+#define STEER_KP              80L
+#define STEER_KD              220L
+#define STEER_D_TAU_TICKS     8L
+#define STEER_MAX             250L
 #define STEER_SIGN            1L
 
 #define UART_UBRR             16U
@@ -575,8 +577,8 @@ static void run_drag_strip(void) {
     uint32_t start = millis();
     uint32_t last_ctrl = start;
     int16_t pos = 0;
-    int16_t prev_pos = 0;
-    uint8_t prev_seen = 0U;
+    int32_t pos_smooth_acc = 0L;
+    uint8_t lost_ticks = 0U;
     uint8_t aborted = 0U;
 
     log_reset(start);
@@ -605,12 +607,22 @@ static void run_drag_strip(void) {
         }
 
         uint8_t seen = line_read(&pos);
-        if (!seen) {
+        if (seen) {
+            lost_ticks = 0U;
+        } else if (lost_ticks < LINE_LOST_HOLD_TICKS) {
+            lost_ticks++;
+        } else {
             pos = (int16_t)((pos * 3) / 4);
         }
 
-        int16_t d_err = (seen && prev_seen) ? (int16_t)(pos - prev_pos) : 0;
-        int32_t steer = STEER_SIGN * ((STEER_KP * (int32_t)pos + STEER_KD * (int32_t)d_err) / 1000L);
+        int16_t pos_smooth = (int16_t)(pos_smooth_acc / STEER_D_TAU_TICKS);
+        int16_t d_lead = (int16_t)(pos - pos_smooth);
+        pos_smooth_acc += (int32_t)d_lead;
+
+        int32_t steer = STEER_SIGN * ((STEER_KP * (int32_t)pos + STEER_KD * (int32_t)d_lead) / 1000L);
+        if (base < RUN_DUTY) {
+            steer = (steer * (int32_t)base) / (int32_t)RUN_DUTY;
+        }
 
         if (steer > STEER_MAX) {
             steer = STEER_MAX;
@@ -618,21 +630,16 @@ static void run_drag_strip(void) {
             steer = -STEER_MAX;
         }
 
-        int32_t d1 = (int32_t)base + steer;
-        int32_t d2 = (int32_t)base - steer;
-
-        if (d1 > (int32_t)DUTY_MAX) {
-            d2 -= (d1 - (int32_t)DUTY_MAX);
-            d1 = DUTY_MAX;
-        } else if (d2 > (int32_t)DUTY_MAX) {
-            d1 -= (d2 - (int32_t)DUTY_MAX);
-            d2 = DUTY_MAX;
+        int32_t d1 = (int32_t)base;
+        int32_t d2 = (int32_t)base;
+        if (steer > 0L) {
+            d2 -= steer;
+        } else {
+            d1 += steer;
         }
 
         motors_drive(d1, d2);
         log_record(now, start, pos, (int16_t)steer);
-        prev_pos = pos;
-        prev_seen = seen;
     }
 
     motors_coast();
