@@ -459,6 +459,13 @@ class TestReportAndCliEndToEnd(unittest.TestCase):
             self.assertIn("Copy LABSI HTML Table", html_text)
             self.assertIn("Download Summary CSV", html_text)
             self.assertIn("Start-Light Sensor", html_text)
+            self.assertIn("TACHYON // PHOTOFINISH", html_text)
+            self.assertIn("9.25M CUTOFF", html_text)
+            self.assertIn("SERIES_STYLES", html_text)
+            self.assertIn("hatch-zone-", html_text)
+            self.assertIn("hatch-manual-", html_text)
+            self.assertNotIn("#2563eb", html_text)
+            self.assertNotIn("#ea580c", html_text)
             self.assertIn("run_001", html_text)
             self.assertIn("full charge", html_text)
 
