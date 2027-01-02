@@ -463,6 +463,7 @@ class TestReportAndCliEndToEnd(unittest.TestCase):
             self.assertIn("Download Summary CSV", html_text)
             self.assertIn("Start-Light Sensor", html_text)
             self.assertIn("TACHYON // PHOTOFINISH", html_text)
+            self.assertNotIn("brand-emblem", html_text)
             self.assertIn("9.25M CUTOFF", html_text)
             self.assertIn("SERIES_STYLES", html_text)
             self.assertIn("hatch-zone-", html_text)

@@ -491,16 +491,6 @@ body {
   );
   pointer-events: none;
 }
-.topbar-left {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
-}
-.brand-emblem {
-  flex-shrink: 0;
-  display: block;
-}
 .topbar-title {
   display: flex;
   flex-direction: column;
@@ -1097,31 +1087,16 @@ details.card[open] summary .summary-label::before {
 </head>
 <body>
 <header class="topbar">
-  <div class="topbar-left">
-    <svg class="brand-emblem" width="68" height="40" viewBox="0 0 68 40" aria-hidden="true">
-      <polygon points="2,6 28,6 20,16 2,16" fill="#f3f4f2"/>
-      <polygon points="2,20 22,20 14,34 2,34" fill="#8e9498"/>
-      <polygon points="32,6 40,6 24,34 18,34" fill="#f3f4f2"/>
-      <rect x="42" y="6" width="24" height="12" fill="none" stroke="#f3f4f2" stroke-width="1.5"/>
-      <circle cx="48" cy="12" r="2.6" fill="#f3f4f2"/>
-      <circle cx="54" cy="12" r="2.6" fill="#f3f4f2"/>
-      <circle cx="60" cy="12" r="2.6" fill="none" stroke="#f3f4f2" stroke-width="1.4"/>
-      <line x1="42" y1="23" x2="66" y2="23" stroke="#8e9498" stroke-width="1.2"/>
-      <polygon points="42,27 48,27 45,34 39,34" fill="#f3f4f2"/>
-      <polygon points="51,27 57,27 54,34 48,34" fill="#8e9498"/>
-      <polygon points="60,27 66,27 63,34 57,34" fill="#5c6164"/>
-    </svg>
-    <div class="topbar-title">
-      <h1>__DISPLAY_TITLE__</h1>
-      <div class="topbar-spec">
-        <svg class="spec-chevrons" width="34" height="10" viewBox="0 0 34 10" aria-hidden="true">
-          <polygon points="4,0 9,0 5,10 0,10" fill="#f3f4f2"/>
-          <polygon points="12,0 17,0 13,10 8,10" fill="#b4bab8"/>
-          <polygon points="20,0 25,0 21,10 16,10" fill="#7d8386"/>
-          <polygon points="28,0 33,0 29,10 24,10" fill="#4f5457"/>
-        </svg>
-        <div class="topbar-badge">__BADGE__</div>
-      </div>
+  <div class="topbar-title">
+    <h1>__DISPLAY_TITLE__</h1>
+    <div class="topbar-spec">
+      <svg class="spec-chevrons" width="34" height="10" viewBox="0 0 34 10" aria-hidden="true">
+        <polygon points="4,0 9,0 5,10 0,10" fill="#f3f4f2"/>
+        <polygon points="12,0 17,0 13,10 8,10" fill="#b4bab8"/>
+        <polygon points="20,0 25,0 21,10 16,10" fill="#7d8386"/>
+        <polygon points="28,0 33,0 29,10 24,10" fill="#4f5457"/>
+      </svg>
+      <div class="topbar-badge">__BADGE__</div>
     </div>
   </div>
   <div class="topbar-actions" id="header-actions">
