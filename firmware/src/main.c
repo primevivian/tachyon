@@ -61,8 +61,8 @@
 
 #define ADC_CH_IR_LEFT      0U
 #define ADC_CH_LIGHT        1U
-#define ADC_CH_IR_RIGHT     2U
-#define ADC_CH_IR_MID       3U
+#define ADC_CH_IR_MID       2U
+#define ADC_CH_IR_RIGHT     3U
 #define ADC_DIDR0_MASK      ((1U << ADC0D) | (1U << ADC1D) | (1U << ADC2D) | (1U << ADC3D))
 #define ADC_REF_BITS        (1U << REFS0)
 #define ADC_PRESCALER_BITS  ((1U << ADPS2) | (1U << ADPS1) | (1U << ADPS0))
@@ -96,10 +96,12 @@
 #define LINE_LOST_SUM         250U
 #define LINE_LOST_HOLD_TICKS  60U
 #define CTRL_PERIOD_MS        5U
-#define STEER_KP              80L
-#define STEER_KD              220L
+#define STEER_KP              70L
+#define STEER_KD              170L
 #define STEER_D_TAU_TICKS     8L
-#define STEER_MAX             250L
+#define STEER_KI_DIV          10000L
+#define STEER_I_MAX           60L
+#define STEER_MAX             200L
 #define STEER_SIGN            1L
 
 #define UART_UBRR             16U
@@ -578,6 +580,7 @@ static void run_drag_strip(void) {
     uint32_t last_ctrl = start;
     int16_t pos = 0;
     int32_t pos_smooth_acc = 0L;
+    int32_t steer_i_acc = 0L;
     uint8_t lost_ticks = 0U;
     uint8_t aborted = 0U;
 
@@ -619,7 +622,18 @@ static void run_drag_strip(void) {
         int16_t d_lead = (int16_t)(pos - pos_smooth);
         pos_smooth_acc += (int32_t)d_lead;
 
-        int32_t steer = STEER_SIGN * ((STEER_KP * (int32_t)pos + STEER_KD * (int32_t)d_lead) / 1000L);
+        if (seen && base >= RUN_DUTY) {
+            steer_i_acc += (int32_t)pos;
+            int32_t i_acc_max = STEER_I_MAX * STEER_KI_DIV;
+            if (steer_i_acc > i_acc_max) {
+                steer_i_acc = i_acc_max;
+            } else if (steer_i_acc < -i_acc_max) {
+                steer_i_acc = -i_acc_max;
+            }
+        }
+
+        int32_t i_term = steer_i_acc / STEER_KI_DIV;
+        int32_t steer = STEER_SIGN * (((STEER_KP * (int32_t)pos + STEER_KD * (int32_t)d_lead) / 1000L) + i_term);
         if (base < RUN_DUTY) {
             steer = (steer * (int32_t)base) / (int32_t)RUN_DUTY;
         }
