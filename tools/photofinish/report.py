@@ -407,14 +407,20 @@ def render_html_report(
     payload = _build_report_payload(runs, summary, warnings, config)
     payload_json = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
     safe_title = html.escape(title)
+    display_title = html.escape(
+        title.upper().replace(" ", " // ", 1) if "//" not in title else title.upper()
+    )
     badge = (
-        f"{config.track_length_mm / 1000:.1f} m track | "
-        f"{config.target_dist_mm / 1000:.2f} m cutoff | "
-        f"{config.wheel_circ_mm:.1f} mm / {config.wheel_cpr} CPR"
+        f"{config.track_length_mm / 1000:.1f}M TRACK // "
+        f"{config.target_dist_mm / 1000:.2f}M CUTOFF // "
+        f"{config.wheel_circ_mm:.1f}MM / {config.wheel_cpr} CPR"
     )
 
-    return _HTML_TEMPLATE.replace("__TITLE__", safe_title).replace("__BADGE__", html.escape(badge)).replace(
-        "__PAYLOAD_JSON__", payload_json
+    return (
+        _HTML_TEMPLATE.replace("__TITLE__", safe_title)
+        .replace("__DISPLAY_TITLE__", display_title)
+        .replace("__BADGE__", html.escape(badge))
+        .replace("__PAYLOAD_JSON__", payload_json)
     )
 
 
@@ -426,234 +432,450 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 <title>__TITLE__</title>
 <style>
 :root {
-  --bg: #f1f5f9;
-  --surface: #ffffff;
-  --surface-alt: #f8fafc;
-  --header-bg: #0f172a;
-  --header-fg: #f8fafc;
-  --ink: #0f172a;
-  --muted: #475569;
-  --border: #cbd5e1;
-  --border-soft: #e2e8f0;
-  --accent: #2563eb;
-  --accent-soft: #eff6ff;
-  --ok-bg: #dcfce7;
-  --ok-fg: #166534;
-  --warn-bg: #fef3c7;
-  --warn-fg: #92400e;
-  --err-bg: #fee2e2;
-  --err-fg: #991b1b;
+  --canvas: #d8dad8;
+  --surface: #f6f7f6;
+  --surface-alt: #eff1ef;
+  --surface-hover: #e8ebe8;
+  --surface-sel: #dfe3e0;
+  --ink: #141617;
+  --ink-2: #3a3e40;
+  --muted: #5c6164;
+  --border: #2b2e30;
+  --grid: #c5c9c7;
+  --rule: #d4d7d5;
+  --inv-bg: #141617;
+  --inv-fg: #f3f4f2;
+  --inv-muted: #a6acb0;
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
   --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  background: var(--bg);
+  background-color: var(--canvas);
+  background-image:
+    linear-gradient(to right, rgba(24, 26, 27, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(24, 26, 27, 0.045) 1px, transparent 1px);
+  background-size: 24px 24px;
   color: var(--ink);
   font-family: var(--sans);
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1.45;
+  font-variant-numeric: tabular-nums;
 }
 .topbar {
-  background: var(--header-bg);
-  color: var(--header-fg);
-  padding: 16px 24px;
+  background: var(--inv-bg);
+  color: var(--inv-fg);
+  padding: 14px 24px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  border-bottom: 3px solid var(--accent);
+  gap: 14px;
+  border-bottom: 2px solid var(--ink);
+  position: relative;
+}
+.topbar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -6px;
+  height: 4px;
+  background: repeating-linear-gradient(
+    -45deg,
+    #141617,
+    #141617 5px,
+    transparent 5px,
+    transparent 10px
+  );
+  pointer-events: none;
+}
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.brand-emblem {
+  flex-shrink: 0;
+  display: block;
 }
 .topbar-title {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 5px;
+  min-width: 0;
 }
 .topbar h1 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-family: var(--mono);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  line-height: 1.1;
+  color: var(--inv-fg);
+}
+.topbar-spec {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  background: #222628;
+  border: 1px solid #484e52;
+  padding: 3px 10px 3px 8px;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+}
+.spec-chevrons {
+  display: block;
+  flex-shrink: 0;
 }
 .topbar-badge {
   font-family: var(--mono);
-  font-size: 12px;
-  color: #94a3b8;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #d6dad8;
+  text-transform: uppercase;
 }
 .topbar-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  align-items: center;
 }
 .btn {
   appearance: none;
-  border: 1px solid #334155;
-  background: #1e293b;
-  color: #f8fafc;
-  padding: 7px 12px;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 600;
+  border: 1px solid #9aa0a4;
+  background: var(--inv-bg);
+  color: var(--inv-fg);
+  padding: 8px 14px;
+  border-radius: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
-.btn:hover { background: #334155; border-color: #64748b; }
-.btn-primary { background: var(--accent); border-color: var(--accent); }
-.btn-primary:hover { background: #1d4ed8; border-color: #1d4ed8; }
+.btn:hover {
+  background: #282c2f;
+  border-color: var(--inv-fg);
+}
+.btn-primary {
+  background: var(--inv-fg);
+  color: var(--ink);
+  border: 1px solid var(--inv-fg);
+  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+  padding: 8px 16px;
+}
+.btn-primary:hover {
+  background: #d8dad8;
+  border-color: #d8dad8;
+  color: var(--ink);
+}
 .btn-light {
-  background: var(--surface);
+  appearance: none;
+  background: var(--surface-alt);
   color: var(--ink);
   border: 1px solid var(--border);
+  border-radius: 0;
   padding: 5px 10px;
-  font-size: 12px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
 }
-.btn-light:hover { background: var(--surface-alt); border-color: #94a3b8; }
+.btn-light:hover {
+  background: var(--surface-hover);
+}
 .btn-light.active {
-  background: var(--accent);
-  color: #ffffff;
-  border-color: var(--accent);
+  background: var(--inv-bg);
+  color: var(--inv-fg);
+  border-color: var(--inv-bg);
 }
 .container {
-  max-width: 1440px;
+  max-width: 1460px;
   margin: 0 auto;
-  padding: 20px 24px 48px;
+  padding: 24px 24px 52px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 20px;
+}
+.frame {
+  position: relative;
+}
+.frame::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  pointer-events: none;
+  background:
+    linear-gradient(#141617, #141617) left top / 8px 2px no-repeat,
+    linear-gradient(#141617, #141617) left top / 2px 8px no-repeat,
+    linear-gradient(#141617, #141617) right top / 8px 2px no-repeat,
+    linear-gradient(#141617, #141617) right top / 2px 8px no-repeat,
+    linear-gradient(#141617, #141617) left bottom / 8px 2px no-repeat,
+    linear-gradient(#141617, #141617) left bottom / 2px 8px no-repeat,
+    linear-gradient(#141617, #141617) right bottom / 8px 2px no-repeat,
+    linear-gradient(#141617, #141617) right bottom / 2px 8px no-repeat;
 }
 .card {
   background: var(--surface);
-  border: 1px solid var(--border-soft);
-  border-radius: 10px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
 }
 .card-header {
-  padding: 13px 16px;
-  border-bottom: 1px solid var(--border-soft);
+  background: var(--surface-alt);
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
-.card-header h2, .card-header h3 {
+.card-header h2,
+.card-header h3 {
   margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-}
-.card-body { padding: 14px 16px; }
-.warnings-banner {
-  background: var(--warn-bg);
-  color: var(--warn-fg);
-  border: 1px solid #fcd34d;
-  border-radius: 8px;
-  padding: 10px 14px;
-  font-size: 13px;
-}
-.warnings-banner ul { margin: 6px 0 0 18px; padding: 0; }
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 12px;
-}
-.kpi-card {
-  background: var(--surface);
-  border: 1px solid var(--border-soft);
-  border-radius: 10px;
-  padding: 14px 16px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-}
-.kpi-label {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-  font-weight: 700;
-}
-.kpi-value {
-  margin-top: 6px;
   font-family: var(--mono);
-  font-size: 22px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
   color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
-.kpi-sub {
-  margin-top: 4px;
+.card-body { padding: 14px; }
+.warnings-banner {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-left: 6px solid var(--ink);
+  padding: 11px 14px;
+  font-size: 12.5px;
+}
+.warnings-title {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.warnings-banner ul {
+  margin: 6px 0 0 18px;
+  padding: 0;
   font-family: var(--mono);
   font-size: 12px;
+}
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+@media (max-width: 1080px) {
+  .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .kpi-strip { grid-template-columns: 1fr; }
+}
+.kpi-cell {
+  padding: 12px 14px;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+}
+.kpi-cell:last-child { border-right: none; }
+@media (max-width: 1080px) {
+  .kpi-cell { border-bottom: 1px solid var(--border); }
+}
+.kpi-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
   color: var(--muted);
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 5px;
+}
+.kpi-value {
+  margin-top: 8px;
+  font-family: var(--mono);
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kpi-sub {
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.delta-badge {
+  display: inline-block;
+  background: var(--inv-bg);
+  color: var(--inv-fg);
+  padding: 1px 6px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 .controls-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+}
+.toolbar-label {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink);
+  margin-right: 4px;
 }
 .input-search {
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 5px 10px;
-  font-size: 13px;
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 5px 9px;
+  font-family: var(--mono);
+  font-size: 11.5px;
   min-width: 190px;
 }
-.table-wrap {
-  overflow-x: auto;
+.input-search:focus {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
 }
+.table-wrap { overflow-x: auto; }
 table.runs-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
 }
-table.runs-table th, table.runs-table td {
-  padding: 9px 10px;
-  border-bottom: 1px solid var(--border-soft);
+table.runs-table th,
+table.runs-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--grid);
   white-space: nowrap;
 }
 table.runs-table th {
   text-align: left;
   background: var(--surface-alt);
-  color: var(--muted);
-  font-size: 11px;
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 10.5px;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  font-weight: 700;
+  letter-spacing: 0.06em;
+  font-weight: 800;
+  border-bottom: 1.5px solid var(--border);
   cursor: pointer;
   user-select: none;
 }
-table.runs-table th.num, table.runs-table td.num {
+table.runs-table th.num,
+table.runs-table td.num {
   text-align: right;
   font-family: var(--mono);
 }
-table.runs-table th:first-child { cursor: default; }
+table.runs-table th:first-child { cursor: default; text-align: center; }
+table.runs-table td:first-child {
+  text-align: center;
+  border-left: 3px solid transparent;
+}
 table.runs-table tbody tr { cursor: pointer; }
-table.runs-table tbody tr:hover { background: #f8fafc; }
-table.runs-table tbody tr.selected { background: var(--accent-soft); }
-.series-dot {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  margin-right: 6px;
+table.runs-table tbody tr:hover { background: var(--surface-hover); }
+table.runs-table tbody tr.selected { background: var(--surface-sel); }
+table.runs-table tbody tr.selected td:first-child {
+  border-left: 3px solid var(--ink);
+}
+.run-toggle {
+  accent-color: var(--ink);
+  cursor: pointer;
+  width: 13px;
+  height: 13px;
   vertical-align: middle;
+}
+.run-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mono);
+  font-weight: 700;
+}
+.series-swatch {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
 }
 .badge {
   display: inline-block;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 0;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
+  line-height: 1.25;
 }
-.badge-completed { background: var(--ok-bg); color: var(--ok-fg); }
-.badge-aborted { background: var(--warn-bg); color: var(--warn-fg); }
-.badge-truncated { background: var(--err-bg); color: var(--err-fg); }
+.badge-completed {
+  background: var(--inv-bg);
+  color: var(--inv-fg);
+  border: 1px solid var(--inv-bg);
+}
+.badge-aborted {
+  background: repeating-linear-gradient(
+    -45deg,
+    #f6f7f6,
+    #f6f7f6 4px,
+    #d4d8d6 4px,
+    #d4d8d6 6px
+  );
+  color: var(--ink);
+  border: 1px solid var(--ink);
+}
+.badge-truncated {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px dashed var(--ink);
+}
+.badge-truncated::before {
+  content: "[!] ";
+  font-weight: 800;
+}
 .notes-cell {
   max-width: 240px;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11.5px;
 }
 .charts-toolbar {
   display: flex;
@@ -661,29 +883,36 @@ table.runs-table tbody tr.selected { background: var(--accent-soft); }
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 16px;
+  padding: 10px 14px;
   background: var(--surface);
-  border: 1px solid var(--border-soft);
-  border-radius: 10px;
+  border: 1px solid var(--border);
 }
 .legend-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
   align-items: center;
 }
 .legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 11px;
+  font-weight: 700;
   color: var(--ink);
+  padding: 2px 6px;
+  border: 1px solid var(--rule);
+  background: var(--surface-alt);
+}
+.legend-item.selected {
+  border-color: var(--ink);
+  background: var(--surface-sel);
 }
 .charts-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(560px, 1fr));
-  gap: 16px;
+  gap: 20px;
 }
 @media (max-width: 640px) {
   .charts-grid { grid-template-columns: 1fr; }
@@ -691,6 +920,7 @@ table.runs-table tbody tr.selected { background: var(--accent-soft); }
 .chart-wrap {
   position: relative;
   padding: 10px 12px 12px;
+  background: var(--surface);
 }
 .chart-svg {
   width: 100%;
@@ -701,73 +931,114 @@ table.runs-table tbody tr.selected { background: var(--accent-soft); }
   position: fixed;
   pointer-events: none;
   z-index: 50;
-  background: rgba(15, 23, 42, 0.96);
-  color: #f8fafc;
+  background: var(--inv-bg);
+  color: var(--inv-fg);
   padding: 8px 10px;
-  border-radius: 7px;
+  border: 1px solid #5c6164;
+  border-radius: 0;
   font-family: var(--mono);
-  font-size: 12px;
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.25);
-  max-width: 320px;
+  font-size: 11.5px;
+  max-width: 340px;
   display: none;
 }
 .tooltip-title {
-  font-weight: 700;
-  margin-bottom: 4px;
-  color: #93c5fd;
-  border-bottom: 1px solid #334155;
-  padding-bottom: 3px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 5px;
+  color: var(--inv-fg);
+  border-bottom: 1px solid #484e52;
+  padding-bottom: 4px;
 }
 .tooltip-row {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  padding: 1px 0;
+  align-items: center;
+  gap: 14px;
+  padding: 2px 0;
+}
+.tooltip-run {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .inspector-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
+}
+@media (max-width: 1120px) {
+  .inspector-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .inspector-grid { grid-template-columns: 1fr; }
 }
 .inspector-group {
   background: var(--surface-alt);
-  border: 1px solid var(--border-soft);
-  border-radius: 8px;
-  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 0;
+  padding: 0;
 }
 .inspector-group h4 {
-  margin: 0 0 8px;
-  font-size: 12px;
+  margin: 0;
+  padding: 7px 11px;
+  background: var(--inv-bg);
+  color: var(--inv-fg);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
+}
+.inspector-rows {
+  padding: 6px 11px 8px;
 }
 .kv-row {
   display: flex;
   justify-content: space-between;
   gap: 10px;
-  padding: 3px 0;
-  border-bottom: 1px dashed #e2e8f0;
-  font-size: 13px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--rule);
+  font-size: 12px;
 }
 .kv-row:last-child { border-bottom: none; }
-.kv-key { color: var(--muted); }
-.kv-val { font-family: var(--mono); font-weight: 600; }
-details.card summary {
-  padding: 13px 16px;
+.kv-key {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.kv-val {
+  font-family: var(--mono);
   font-weight: 700;
-  font-size: 15px;
+  color: var(--ink);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+details.card summary {
+  background: var(--surface-alt);
+  padding: 10px 14px;
+  font-family: var(--mono);
+  font-weight: 800;
+  font-size: 11px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
   cursor: pointer;
   list-style: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  border-bottom: 1px solid transparent;
+}
+details.card[open] summary {
+  border-bottom: 1px solid var(--border);
 }
 details.card summary::-webkit-details-marker { display: none; }
 details.card summary .summary-label::before {
   content: "▸ ";
   display: inline-block;
-  color: var(--muted);
+  color: var(--ink);
   margin-right: 4px;
 }
 details.card[open] summary .summary-label::before {
@@ -777,15 +1048,26 @@ details.card[open] summary .summary-label::before {
   text-align: center;
   padding: 48px 24px;
 }
-.empty-state h2 { margin: 0 0 8px; font-size: 20px; }
-.empty-state p { color: var(--muted); max-width: 560px; margin: 0 auto 14px; }
+.empty-state h2 {
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: 16px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.empty-state p {
+  color: var(--ink-2);
+  max-width: 560px;
+  margin: 0 auto 14px;
+}
 .empty-state pre {
   display: inline-block;
   text-align: left;
-  background: #0f172a;
-  color: #e2e8f0;
+  background: var(--inv-bg);
+  color: var(--inv-fg);
   padding: 12px 16px;
-  border-radius: 8px;
+  border: 1px solid var(--border);
+  border-radius: 0;
   font-family: var(--mono);
   font-size: 12px;
   overflow-x: auto;
@@ -794,16 +1076,19 @@ details.card[open] summary .summary-label::before {
   position: fixed;
   right: 20px;
   bottom: 20px;
-  background: #0f172a;
-  color: #f8fafc;
-  padding: 10px 16px;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.3);
+  background: var(--inv-bg);
+  color: var(--inv-fg);
+  border: 1px solid #5c6164;
+  padding: 9px 14px;
+  border-radius: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   opacity: 0;
-  transform: translateY(10px);
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transform: translateY(8px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
   pointer-events: none;
   z-index: 60;
 }
@@ -812,9 +1097,32 @@ details.card[open] summary .summary-label::before {
 </head>
 <body>
 <header class="topbar">
-  <div class="topbar-title">
-    <h1>__TITLE__</h1>
-    <div class="topbar-badge">__BADGE__</div>
+  <div class="topbar-left">
+    <svg class="brand-emblem" width="68" height="40" viewBox="0 0 68 40" aria-hidden="true">
+      <polygon points="2,6 28,6 20,16 2,16" fill="#f3f4f2"/>
+      <polygon points="2,20 22,20 14,34 2,34" fill="#8e9498"/>
+      <polygon points="32,6 40,6 24,34 18,34" fill="#f3f4f2"/>
+      <rect x="42" y="6" width="24" height="12" fill="none" stroke="#f3f4f2" stroke-width="1.5"/>
+      <circle cx="48" cy="12" r="2.6" fill="#f3f4f2"/>
+      <circle cx="54" cy="12" r="2.6" fill="#f3f4f2"/>
+      <circle cx="60" cy="12" r="2.6" fill="none" stroke="#f3f4f2" stroke-width="1.4"/>
+      <line x1="42" y1="23" x2="66" y2="23" stroke="#8e9498" stroke-width="1.2"/>
+      <polygon points="42,27 48,27 45,34 39,34" fill="#f3f4f2"/>
+      <polygon points="51,27 57,27 54,34 48,34" fill="#8e9498"/>
+      <polygon points="60,27 66,27 63,34 57,34" fill="#5c6164"/>
+    </svg>
+    <div class="topbar-title">
+      <h1>__DISPLAY_TITLE__</h1>
+      <div class="topbar-spec">
+        <svg class="spec-chevrons" width="34" height="10" viewBox="0 0 34 10" aria-hidden="true">
+          <polygon points="4,0 9,0 5,10 0,10" fill="#f3f4f2"/>
+          <polygon points="12,0 17,0 13,10 8,10" fill="#b4bab8"/>
+          <polygon points="20,0 25,0 21,10 16,10" fill="#7d8386"/>
+          <polygon points="28,0 33,0 29,10 24,10" fill="#4f5457"/>
+        </svg>
+        <div class="topbar-badge">__BADGE__</div>
+      </div>
+    </div>
   </div>
   <div class="topbar-actions" id="header-actions">
     <button type="button" class="btn btn-primary" id="btn-copy-labsi">Copy LABSI HTML Table</button>
@@ -832,9 +1140,17 @@ details.card[open] summary .summary-label::before {
   "use strict";
 
   var DATA = JSON.parse(document.getElementById("photofinish-data").textContent);
-  var PALETTE = [
-    "#2563eb", "#ea580c", "#059669", "#7c3aed", "#db2777",
-    "#0891b2", "#ca8a04", "#dc2626", "#4f46e5", "#16a34a"
+  var SERIES_STYLES = [
+    { stroke: "#111314", darkStroke: "#f3f4f2", dash: "",             marker: "circle-fill"  },
+    { stroke: "#3c4043", darkStroke: "#d0d4d2", dash: "8 4",          marker: "square-open"  },
+    { stroke: "#111314", darkStroke: "#f3f4f2", dash: "2.5 3",        marker: "tri-fill"     },
+    { stroke: "#52575b", darkStroke: "#bcc1bf", dash: "9 3 2 3",      marker: "diamond-open" },
+    { stroke: "#25282a", darkStroke: "#e2e5e3", dash: "10 3 2 2 2 3", marker: "cross"        },
+    { stroke: "#6a7074", darkStroke: "#aeb4b1", dash: "",             marker: "circle-open"  },
+    { stroke: "#25282a", darkStroke: "#e2e5e3", dash: "5 3",          marker: "square-fill"  },
+    { stroke: "#4a4f53", darkStroke: "#c6cac8", dash: "12 4",         marker: "tri-open"     },
+    { stroke: "#111314", darkStroke: "#f3f4f2", dash: "6 2 2 2",      marker: "diamond-fill" },
+    { stroke: "#5c6164", darkStroke: "#b6bcba", dash: "3 2.5",        marker: "plus"         }
   ];
 
   var state = {
@@ -847,9 +1163,9 @@ details.card[open] summary .summary-label::before {
     selectedId: DATA.runs.length ? DATA.runs[0].run_id : null
   };
 
-  var colorMap = {};
+  var styleMap = {};
   DATA.runs.forEach(function(r, idx) {
-    colorMap[r.run_id] = PALETTE[idx % PALETTE.length];
+    styleMap[r.run_id] = SERIES_STYLES[idx % SERIES_STYLES.length];
   });
 
   var tooltipEl = document.getElementById("tooltip");
@@ -912,6 +1228,94 @@ details.card[open] summary .summary-label::before {
 
   function getVisibleRuns() {
     return DATA.runs.filter(function(r) { return state.visibleIds.has(r.run_id); });
+  }
+
+  function svgEl(tag, attrs) {
+    var el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function(k) { el.setAttribute(k, String(attrs[k])); });
+    }
+    return el;
+  }
+
+  function appendMarkerSvg(parent, markerType, cx, cy, r, stroke, fillBg) {
+    var x = Number(cx);
+    var y = Number(cy);
+    if (markerType === "circle-fill") {
+      parent.appendChild(svgEl("circle", { cx: x, cy: y, r: r, fill: stroke, stroke: fillBg, "stroke-width": 0.9 }));
+    } else if (markerType === "circle-open") {
+      parent.appendChild(svgEl("circle", { cx: x, cy: y, r: r, fill: fillBg, stroke: stroke, "stroke-width": 1.4 }));
+    } else if (markerType === "square-fill") {
+      parent.appendChild(svgEl("rect", { x: x - r, y: y - r, width: r * 2, height: r * 2, fill: stroke, stroke: fillBg, "stroke-width": 0.9 }));
+    } else if (markerType === "square-open") {
+      parent.appendChild(svgEl("rect", { x: x - r, y: y - r, width: r * 2, height: r * 2, fill: fillBg, stroke: stroke, "stroke-width": 1.4 }));
+    } else if (markerType === "tri-fill" || markerType === "tri-open") {
+      var h = r * 1.2;
+      var pts = x.toFixed(2) + "," + (y - h).toFixed(2) + " " +
+                (x + h).toFixed(2) + "," + (y + r * 0.95).toFixed(2) + " " +
+                (x - h).toFixed(2) + "," + (y + r * 0.95).toFixed(2);
+      parent.appendChild(svgEl("polygon", {
+        points: pts,
+        fill: markerType === "tri-fill" ? stroke : fillBg,
+        stroke: markerType === "tri-fill" ? fillBg : stroke,
+        "stroke-width": markerType === "tri-fill" ? 0.8 : 1.4
+      }));
+    } else if (markerType === "diamond-fill" || markerType === "diamond-open") {
+      var d = r * 1.25;
+      var dpts = x.toFixed(2) + "," + (y - d).toFixed(2) + " " +
+                 (x + d).toFixed(2) + "," + y.toFixed(2) + " " +
+                 x.toFixed(2) + "," + (y + d).toFixed(2) + " " +
+                 (x - d).toFixed(2) + "," + y.toFixed(2);
+      parent.appendChild(svgEl("polygon", {
+        points: dpts,
+        fill: markerType === "diamond-fill" ? stroke : fillBg,
+        stroke: markerType === "diamond-fill" ? fillBg : stroke,
+        "stroke-width": markerType === "diamond-fill" ? 0.8 : 1.4
+      }));
+    } else if (markerType === "cross") {
+      var c = r * 1.05;
+      parent.appendChild(svgEl("line", { x1: x - c, y1: y - c, x2: x + c, y2: y + c, stroke: stroke, "stroke-width": 1.6 }));
+      parent.appendChild(svgEl("line", { x1: x + c, y1: y - c, x2: x - c, y2: y + c, stroke: stroke, "stroke-width": 1.6 }));
+    } else {
+      var p = r * 1.15;
+      parent.appendChild(svgEl("line", { x1: x - p, y1: y, x2: x + p, y2: y, stroke: stroke, "stroke-width": 1.6 }));
+      parent.appendChild(svgEl("line", { x1: x, y1: y - p, x2: x, y2: y + p, stroke: stroke, "stroke-width": 1.6 }));
+    }
+  }
+
+  function renderSeriesSwatchHtml(style, darkBg) {
+    var stroke = darkBg ? style.darkStroke : style.stroke;
+    var bg = darkBg ? "#141617" : "#f6f7f6";
+    var dashAttr = style.dash ? (' stroke-dasharray="' + style.dash + '"') : "";
+    var markerSvg = "";
+    var m = style.marker;
+    if (m === "circle-fill") {
+      markerSvg = '<circle cx="14" cy="6" r="2.8" fill="' + stroke + '" stroke="' + bg + '" stroke-width="0.8"/>';
+    } else if (m === "circle-open") {
+      markerSvg = '<circle cx="14" cy="6" r="2.8" fill="' + bg + '" stroke="' + stroke + '" stroke-width="1.4"/>';
+    } else if (m === "square-fill") {
+      markerSvg = '<rect x="11.3" y="3.3" width="5.4" height="5.4" fill="' + stroke + '" stroke="' + bg + '" stroke-width="0.8"/>';
+    } else if (m === "square-open") {
+      markerSvg = '<rect x="11.3" y="3.3" width="5.4" height="5.4" fill="' + bg + '" stroke="' + stroke + '" stroke-width="1.4"/>';
+    } else if (m === "tri-fill") {
+      markerSvg = '<polygon points="14,2.4 17.4,8.6 10.6,8.6" fill="' + stroke + '" stroke="' + bg + '" stroke-width="0.8"/>';
+    } else if (m === "tri-open") {
+      markerSvg = '<polygon points="14,2.4 17.4,8.6 10.6,8.6" fill="' + bg + '" stroke="' + stroke + '" stroke-width="1.4"/>';
+    } else if (m === "diamond-fill") {
+      markerSvg = '<polygon points="14,2.2 17.8,6 14,9.8 10.2,6" fill="' + stroke + '" stroke="' + bg + '" stroke-width="0.8"/>';
+    } else if (m === "diamond-open") {
+      markerSvg = '<polygon points="14,2.2 17.8,6 14,9.8 10.2,6" fill="' + bg + '" stroke="' + stroke + '" stroke-width="1.4"/>';
+    } else if (m === "cross") {
+      markerSvg = '<line x1="11" y1="3" x2="17" y2="9" stroke="' + stroke + '" stroke-width="1.6"/>' +
+                  '<line x1="17" y1="3" x2="11" y2="9" stroke="' + stroke + '" stroke-width="1.6"/>';
+    } else {
+      markerSvg = '<line x1="10.8" y1="6" x2="17.2" y2="6" stroke="' + stroke + '" stroke-width="1.6"/>' +
+                  '<line x1="14" y1="2.8" x2="14" y2="9.2" stroke="' + stroke + '" stroke-width="1.6"/>';
+    }
+    return '<svg class="series-swatch" width="28" height="12" viewBox="0 0 28 12" aria-hidden="true">' +
+      '<line x1="1" y1="6" x2="27" y2="6" stroke="' + stroke + '" stroke-width="1.8"' + dashAttr + '/>' +
+      markerSvg +
+      '</svg>';
   }
 
   function buildLabsiHtmlTable() {
@@ -1026,8 +1430,8 @@ details.card[open] summary .summary-label::before {
     showToast("Downloaded photofinish_summary.csv");
   });
 
-  function downloadSvgElement(svgEl, filename) {
-    var clone = svgEl.cloneNode(true);
+  function downloadSvgElement(svgElNode, filename) {
+    var clone = svgElNode.cloneNode(true);
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
     var hoverLayer = clone.querySelector(".hover-layer");
     if (hoverLayer) hoverLayer.remove();
@@ -1035,18 +1439,17 @@ details.card[open] summary .summary-label::before {
     rect.setAttribute("width", "100%");
     rect.setAttribute("height", "100%");
     rect.setAttribute("fill", "#ffffff");
-    clone.insertBefore(rect, clone.firstChild);
+    var defs = clone.querySelector("defs");
+    if (defs && defs.nextSibling) {
+      clone.insertBefore(rect, defs.nextSibling);
+    } else if (defs) {
+      clone.appendChild(rect);
+    } else {
+      clone.insertBefore(rect, clone.firstChild);
+    }
     var xml = '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
     downloadBlob(filename, xml, "image/svg+xml;charset=utf-8");
     showToast("Downloaded " + filename);
-  }
-
-  function svgEl(tag, attrs) {
-    var el = document.createElementNS("http://www.w3.org/2000/svg", tag);
-    if (attrs) {
-      Object.keys(attrs).forEach(function(k) { el.setAttribute(k, String(attrs[k])); });
-    }
-    return el;
   }
 
   function niceTicks(minV, maxV, count) {
@@ -1068,7 +1471,7 @@ details.card[open] summary .summary-label::before {
 
   function positionTooltip(ev) {
     var pad = 14;
-    var w = tooltipEl.offsetWidth || 200;
+    var w = tooltipEl.offsetWidth || 220;
     var h = tooltipEl.offsetHeight || 80;
     var left = ev.clientX + pad;
     var top = ev.clientY + pad;
@@ -1082,12 +1485,36 @@ details.card[open] summary .summary-label::before {
     tooltipEl.style.display = "none";
   }
 
+  function drawMicroTag(svg, boxX, boxY, text, inverted, borderStroke, font) {
+    var boxW = Math.ceil(text.length * 6.0 + 10);
+    var boxH = 15;
+    svg.appendChild(svgEl("rect", {
+      x: boxX, y: boxY, width: boxW, height: boxH,
+      fill: inverted ? "#141617" : "#f6f7f6",
+      stroke: inverted ? "#141617" : (borderStroke || "#4b5054"),
+      "stroke-width": 1
+    }));
+    var lbl = svgEl("text", {
+      x: boxX + boxW / 2, y: boxY + 10.6,
+      "text-anchor": "middle",
+      fill: inverted ? "#f3f4f2" : "#141617",
+      "font-size": 9,
+      "font-weight": 700,
+      "font-family": font,
+      "letter-spacing": "0.05em"
+    });
+    lbl.textContent = text;
+    svg.appendChild(lbl);
+    return { w: boxW, h: boxH };
+  }
+
   function renderLineChart(container, spec) {
-    var W = 760, H = 285;
-    var M = { left: 60, right: 20, top: 18, bottom: 40 };
+    var W = 760, H = 290;
+    var M = { left: 62, right: 20, top: 18, bottom: 42 };
     var PW = W - M.left - M.right;
     var PH = H - M.top - M.bottom;
     var visibleRuns = getVisibleRuns();
+    var chartKey = container.id || "chart";
 
     var allX = [];
     var allY = [];
@@ -1099,7 +1526,7 @@ details.card[open] summary .summary-label::before {
         allY.push(y);
         return { x: x, y: y, ph: s.ph };
       });
-      return { run: run, pts: pts, color: colorMap[run.run_id] };
+      return { run: run, pts: pts, style: styleMap[run.run_id] || SERIES_STYLES[0] };
     });
 
     if (spec.includeY) {
@@ -1116,6 +1543,7 @@ details.card[open] summary .summary-label::before {
     if (spec.yMinFixed !== undefined) yMinRaw = Math.min(yMinRaw, spec.yMinFixed);
     if (spec.yMaxFixed !== undefined) yMaxRaw = Math.max(yMaxRaw, spec.yMaxFixed);
     if (yMinRaw === yMaxRaw) { yMinRaw -= 1; yMaxRaw += 1; }
+    if (spec.yHeadroom) yMaxRaw += (yMaxRaw - yMinRaw) * spec.yHeadroom;
 
     var xAxis = niceTicks(Math.min(0, xMinRaw), xMaxRaw, 6);
     var yAxis = niceTicks(yMinRaw, yMaxRaw, 5);
@@ -1125,6 +1553,26 @@ details.card[open] summary .summary-label::before {
     var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, class: "chart-svg" });
     var font = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 
+    var defs = svgEl("defs", {});
+    var hatchId = "hatch-zone-" + chartKey;
+    var pat = svgEl("pattern", {
+      id: hatchId, width: 6, height: 6,
+      patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)"
+    });
+    pat.appendChild(svgEl("line", {
+      x1: 0, y1: 0, x2: 0, y2: 6,
+      stroke: "#141617", "stroke-width": 0.9, "stroke-opacity": 0.16
+    }));
+    defs.appendChild(pat);
+    svg.appendChild(defs);
+
+    var placedTags = [];
+    var deferredBandTags = [];
+
+    function tagsOverlap(a, b) {
+      return !(a.x + a.w + 4 <= b.x || b.x + b.w + 4 <= a.x || a.y + a.h + 3 <= b.y || b.y + b.h + 3 <= a.y);
+    }
+
     if (spec.bands) {
       spec.bands.forEach(function(band) {
         var yTop = yScale(Math.min(yAxis.max, band.y1));
@@ -1132,8 +1580,15 @@ details.card[open] summary .summary-label::before {
         if (yBot > yTop) {
           svg.appendChild(svgEl("rect", {
             x: M.left, y: yTop, width: PW, height: yBot - yTop,
-            fill: band.fill, opacity: band.opacity || 0.25
+            fill: "url(#" + hatchId + ")"
           }));
+          if (band.label && (yBot - yTop) >= 18) {
+            var bW = Math.ceil(band.label.length * 6.0 + 10);
+            var bH = 15;
+            var bX = M.left + PW - bW - 5;
+            var bY = yTop + 4;
+            deferredBandTags.push({ x: bX, y: bY, w: bW, h: bH, label: band.label });
+          }
         }
       });
     }
@@ -1143,12 +1598,16 @@ details.card[open] summary .summary-label::before {
       if (y < M.top - 1 || y > M.top + PH + 1) return;
       svg.appendChild(svgEl("line", {
         x1: M.left, x2: M.left + PW, y1: y, y2: y,
-        stroke: t === 0 ? "#94a3b8" : "#e2e8f0",
+        stroke: t === 0 ? "#5c6164" : "#d4d7d5",
         "stroke-width": t === 0 ? 1.2 : 1
       }));
+      svg.appendChild(svgEl("line", {
+        x1: M.left - 4, x2: M.left, y1: y, y2: y,
+        stroke: "#2b2e30", "stroke-width": 1
+      }));
       var lbl = svgEl("text", {
-        x: M.left - 8, y: y + 4, "text-anchor": "end",
-        fill: "#475569", "font-size": 11, "font-family": font
+        x: M.left - 8, y: y + 3.5, "text-anchor": "end",
+        fill: "#3a3e40", "font-size": 10.5, "font-family": font
       });
       lbl.textContent = Number.isInteger(t) ? String(t) : t.toFixed(1);
       svg.appendChild(lbl);
@@ -1159,11 +1618,15 @@ details.card[open] summary .summary-label::before {
       if (x < M.left - 1 || x > M.left + PW + 1) return;
       svg.appendChild(svgEl("line", {
         x1: x, x2: x, y1: M.top, y2: M.top + PH,
-        stroke: "#f1f5f9", "stroke-width": 1
+        stroke: "#e2e5e3", "stroke-width": 1
+      }));
+      svg.appendChild(svgEl("line", {
+        x1: x, x2: x, y1: M.top + PH, y2: M.top + PH + 4,
+        stroke: "#2b2e30", "stroke-width": 1
       }));
       var lbl = svgEl("text", {
-        x: x, y: M.top + PH + 16, "text-anchor": "middle",
-        fill: "#475569", "font-size": 11, "font-family": font
+        x: x, y: M.top + PH + 17, "text-anchor": "middle",
+        fill: "#3a3e40", "font-size": 10.5, "font-family": font
       });
       lbl.textContent = Number.isInteger(t) ? String(t) : t.toFixed(1);
       svg.appendChild(lbl);
@@ -1171,8 +1634,13 @@ details.card[open] summary .summary-label::before {
 
     svg.appendChild(svgEl("rect", {
       x: M.left, y: M.top, width: PW, height: PH,
-      fill: "none", stroke: "#cbd5e1", "stroke-width": 1
+      fill: "none", stroke: "#2b2e30", "stroke-width": 1.2
     }));
+
+    deferredBandTags.forEach(function(bt) {
+      drawMicroTag(svg, bt.x, bt.y, bt.label, false, "#8e9498", font);
+      placedTags.push({ x: bt.x, y: bt.y, w: bt.w, h: bt.h });
+    });
 
     if (spec.vLines) {
       spec.vLines.forEach(function(vl) {
@@ -1180,16 +1648,25 @@ details.card[open] summary .summary-label::before {
         var x = xScale(vl.x);
         svg.appendChild(svgEl("line", {
           x1: x, x2: x, y1: M.top, y2: M.top + PH,
-          stroke: vl.color, "stroke-width": 1.4, "stroke-dasharray": "5 4"
+          stroke: vl.stroke || "#4b5054",
+          "stroke-width": vl.width || 1.3,
+          "stroke-dasharray": vl.dash || "5 3"
         }));
-        var alignRight = vl.side === "right";
-        var txt = svgEl("text", {
-          x: alignRight ? (x + 4) : (x - 4), y: M.top + 12,
-          "text-anchor": alignRight ? "start" : "end",
-          fill: vl.color, "font-size": 10, "font-weight": 700, "font-family": font
-        });
-        txt.textContent = vl.label;
-        svg.appendChild(txt);
+        var boxW = Math.ceil(vl.label.length * 6.0 + 10);
+        var boxX;
+        var boxY = M.top + 5;
+        if (vl.side === "right") {
+          if (x + 4 + boxW <= M.left + PW - 2) {
+            boxX = x + 4;
+          } else {
+            boxX = Math.max(M.left + 3, x - 4 - boxW);
+            boxY = M.top + 24;
+          }
+        } else {
+          boxX = Math.max(M.left + 3, x - 4 - boxW);
+        }
+        drawMicroTag(svg, boxX, boxY, vl.label, !!vl.inverted, vl.stroke || "#4b5054", font);
+        placedTags.push({ x: boxX, y: boxY, w: boxW, h: 15 });
       });
     }
 
@@ -1199,52 +1676,97 @@ details.card[open] summary .summary-label::before {
         var y = yScale(hl.y);
         svg.appendChild(svgEl("line", {
           x1: M.left, x2: M.left + PW, y1: y, y2: y,
-          stroke: hl.color, "stroke-width": 1.3, "stroke-dasharray": "5 4"
+          stroke: hl.stroke || "#555a5e",
+          "stroke-width": hl.width || 1.2,
+          "stroke-dasharray": hl.dash || "2 3"
         }));
         if (hl.label) {
-          var txt = svgEl("text", {
-            x: M.left + PW - 4, y: hl.below ? (y + 12) : (y - 4), "text-anchor": "end",
-            fill: hl.color, "font-size": 10, "font-weight": 700, "font-family": font
-          });
-          txt.textContent = hl.label;
-          svg.appendChild(txt);
+          var boxW = Math.ceil(hl.label.length * 6.0 + 10);
+          var boxH = 15;
+          var boxX = M.left + PW - boxW - 5;
+          var primaryY = hl.below ? (y + 4) : (y - boxH - 4);
+          var altY = hl.below ? (y - boxH - 4) : (y + 4);
+          var boxY = Math.max(M.top + 3, Math.min(M.top + PH - boxH - 3, primaryY));
+          var cand = { x: boxX, y: boxY, w: boxW, h: boxH };
+          var hits = placedTags.some(function(pt) { return tagsOverlap(cand, pt); });
+          if (hits) {
+            var altClamped = Math.max(M.top + 3, Math.min(M.top + PH - boxH - 3, altY));
+            var altCand = { x: boxX, y: altClamped, w: boxW, h: boxH };
+            if (!placedTags.some(function(pt) { return tagsOverlap(altCand, pt); })) {
+              boxY = altClamped;
+              cand = altCand;
+            }
+          }
+          drawMicroTag(svg, boxX, boxY, hl.label, !!hl.inverted, hl.stroke || "#555a5e", font);
+          placedTags.push(cand);
         }
       });
     }
 
-    seriesList.forEach(function(s) {
+    var sortedSeries = seriesList.slice().sort(function(a, b) {
+      var as = a.run.run_id === state.selectedId ? 1 : 0;
+      var bs = b.run.run_id === state.selectedId ? 1 : 0;
+      return as - bs;
+    });
+
+    sortedSeries.forEach(function(s, sIdx) {
       if (!s.pts.length) return;
       var d = s.pts.map(function(p, i) {
         return (i === 0 ? "M" : "L") + xScale(p.x).toFixed(2) + " " + yScale(p.y).toFixed(2);
       }).join(" ");
       var isSelected = s.run.run_id === state.selectedId;
-      svg.appendChild(svgEl("path", {
-        d: d, fill: "none", stroke: s.color,
-        "stroke-width": isSelected ? 2.6 : 1.8,
-        "stroke-linejoin": "round", "stroke-linecap": "round",
-        opacity: isSelected || !state.selectedId ? 1 : 0.72
-      }));
+      var strokeW = isSelected ? 2.5 : 1.6;
+      var opacity = isSelected || !state.selectedId ? 1 : 0.72;
+      var pathAttrs = {
+        d: d, fill: "none", stroke: s.style.stroke,
+        "stroke-width": strokeW,
+        "stroke-linejoin": "round", "stroke-linecap": "butt",
+        opacity: opacity
+      };
+      if (s.style.dash) pathAttrs["stroke-dasharray"] = s.style.dash;
+      svg.appendChild(svgEl("path", pathAttrs));
+
+      var markerGroup = svgEl("g", { opacity: opacity });
+      var step = Math.max(4, Math.ceil(s.pts.length / 8));
+      var phase = sIdx % step;
+      var r = isSelected ? 3.3 : 2.6;
+      for (var i = 0; i < s.pts.length; i++) {
+        if (i === 0 || i === s.pts.length - 1 || (i % step === phase)) {
+          appendMarkerSvg(
+            markerGroup,
+            s.style.marker,
+            xScale(s.pts[i].x),
+            yScale(s.pts[i].y),
+            r,
+            s.style.stroke,
+            "#f6f7f6"
+          );
+        }
+      }
+      svg.appendChild(markerGroup);
     });
 
     var xTitle = svgEl("text", {
       x: M.left + PW / 2, y: H - 6, "text-anchor": "middle",
-      fill: "#334155", "font-size": 12, "font-weight": 600, "font-family": "system-ui, sans-serif"
+      fill: "#141617", "font-size": 10.5, "font-weight": 700,
+      "font-family": font, "letter-spacing": "0.07em"
     });
-    xTitle.textContent = spec.xLabel;
+    xTitle.textContent = spec.xLabel.toUpperCase();
     svg.appendChild(xTitle);
 
     var yTitle = svgEl("text", {
       x: 15, y: M.top + PH / 2, "text-anchor": "middle",
       transform: "rotate(-90 15 " + (M.top + PH / 2) + ")",
-      fill: "#334155", "font-size": 12, "font-weight": 600, "font-family": "system-ui, sans-serif"
+      fill: "#141617", "font-size": 10.5, "font-weight": 700,
+      "font-family": font, "letter-spacing": "0.07em"
     });
-    yTitle.textContent = spec.yLabel;
+    yTitle.textContent = spec.yLabel.toUpperCase();
     svg.appendChild(yTitle);
 
     var hoverLayer = svgEl("g", { class: "hover-layer" });
     var crosshair = svgEl("line", {
       x1: 0, x2: 0, y1: M.top, y2: M.top + PH,
-      stroke: "#0f172a", "stroke-width": 1, "stroke-dasharray": "3 3", visibility: "hidden"
+      stroke: "#141617", "stroke-width": 1, "stroke-dasharray": "3 3", visibility: "hidden"
     });
     hoverLayer.appendChild(crosshair);
     var dotGroup = svgEl("g", {});
@@ -1274,13 +1796,11 @@ details.card[open] summary .summary-label::before {
           var dist = Math.abs(s.pts[i].x - dataX);
           if (dist < bestDist) { bestDist = dist; best = s.pts[i]; }
         }
-        dotGroup.appendChild(svgEl("circle", {
-          cx: xScale(best.x), cy: yScale(best.y), r: 4,
-          fill: s.color, stroke: "#ffffff", "stroke-width": 1.5
-        }));
+        appendMarkerSvg(dotGroup, s.style.marker, xScale(best.x), yScale(best.y), 4.5, s.style.stroke, "#ffffff");
         rowsHtml.push(
-          '<div class="tooltip-row"><span><span class="series-dot" style="background:' + s.color + '"></span>' +
-          escHtml(s.run.run_id) + '</span><span>' + spec.fmtY(best.y) + ' (' + best.ph + ')</span></div>'
+          '<div class="tooltip-row"><span class="tooltip-run">' +
+          renderSeriesSwatchHtml(s.style, true) +
+          escHtml(s.run.run_id) + '</span><span>' + spec.fmtY(best.y) + ' [' + best.ph.toUpperCase() + ']</span></div>'
         );
       });
       tooltipEl.innerHTML = '<div class="tooltip-title">' + spec.fmtX(dataX) + '</div>' + rowsHtml.join("");
@@ -1300,8 +1820,8 @@ details.card[open] summary .summary-label::before {
   }
 
   function renderStopAccuracyChart(container) {
-    var W = 760, H = 285;
-    var M = { left: 60, right: 20, top: 24, bottom: 52 };
+    var W = 760, H = 290;
+    var M = { left: 62, right: 20, top: 28, bottom: 52 };
     var PW = W - M.left - M.right;
     var PH = H - M.top - M.bottom;
     var allVisible = getVisibleRuns();
@@ -1324,17 +1844,32 @@ details.card[open] summary .summary-label::before {
     var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, class: "chart-svg" });
     var font = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 
+    var defs = svgEl("defs", {});
+    var hatchId = "hatch-manual-" + (container.id || "chart-stop");
+    var pat = svgEl("pattern", {
+      id: hatchId, width: 6, height: 6,
+      patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)"
+    });
+    pat.appendChild(svgEl("rect", { width: 6, height: 6, fill: "#f6f7f6" }));
+    pat.appendChild(svgEl("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: "#141617", "stroke-width": 2 }));
+    defs.appendChild(pat);
+    svg.appendChild(defs);
+
     yAxis.ticks.forEach(function(t) {
       var y = yScale(t);
       if (y < M.top - 1 || y > M.top + PH + 1) return;
       svg.appendChild(svgEl("line", {
         x1: M.left, x2: M.left + PW, y1: y, y2: y,
-        stroke: t === 0 ? "#0f172a" : "#e2e8f0",
+        stroke: t === 0 ? "#141617" : "#d4d7d5",
         "stroke-width": t === 0 ? 1.5 : 1
       }));
+      svg.appendChild(svgEl("line", {
+        x1: M.left - 4, x2: M.left, y1: y, y2: y,
+        stroke: "#2b2e30", "stroke-width": 1
+      }));
       var lbl = svgEl("text", {
-        x: M.left - 8, y: y + 4, "text-anchor": "end",
-        fill: "#475569", "font-size": 11, "font-family": font
+        x: M.left - 8, y: y + 3.5, "text-anchor": "end",
+        fill: "#3a3e40", "font-size": 10.5, "font-family": font
       });
       lbl.textContent = (t > 0 ? "+" : "") + Math.round(t);
       svg.appendChild(lbl);
@@ -1342,27 +1877,45 @@ details.card[open] summary .summary-label::before {
 
     svg.appendChild(svgEl("rect", {
       x: M.left, y: M.top, width: PW, height: PH,
-      fill: "none", stroke: "#cbd5e1", "stroke-width": 1
+      fill: "none", stroke: "#2b2e30", "stroke-width": 1.2
     }));
 
-    var legY = 12;
-    svg.appendChild(svgEl("rect", { x: M.left, y: legY - 8, width: 10, height: 10, fill: "#2563eb", rx: 2 }));
-    var lt1 = svgEl("text", { x: M.left + 15, y: legY + 1, fill: "#334155", "font-size": 11, "font-family": "system-ui, sans-serif" });
-    lt1.textContent = "Robot odometry";
+    var legY = 14;
+    svg.appendChild(svgEl("rect", {
+      x: M.left, y: legY - 9, width: 11, height: 11,
+      fill: "#141617", stroke: "#141617", "stroke-width": 1
+    }));
+    var lt1 = svgEl("text", {
+      x: M.left + 16, y: legY, fill: "#141617",
+      "font-size": 10, "font-weight": 700, "font-family": font, "letter-spacing": "0.05em"
+    });
+    lt1.textContent = "ROBOT ODOMETRY";
     svg.appendChild(lt1);
-    svg.appendChild(svgEl("rect", { x: M.left + 125, y: legY - 8, width: 10, height: 10, fill: "#ea580c", rx: 2 }));
-    var lt2 = svgEl("text", { x: M.left + 140, y: legY + 1, fill: "#334155", "font-size": 11, "font-family": "system-ui, sans-serif" });
-    lt2.textContent = "Manual tape";
+
+    svg.appendChild(svgEl("rect", {
+      x: M.left + 146, y: legY - 9, width: 11, height: 11,
+      fill: "url(#" + hatchId + ")", stroke: "#141617", "stroke-width": 1.5
+    }));
+    var lt2 = svgEl("text", {
+      x: M.left + 162, y: legY, fill: "#141617",
+      "font-size": 10, "font-weight": 700, "font-family": font, "letter-spacing": "0.05em"
+    });
+    lt2.textContent = "MANUAL TAPE";
     svg.appendChild(lt2);
+
     if (omittedAborted > 0) {
-      var lt3 = svgEl("text", { x: M.left + PW, y: legY + 1, "text-anchor": "end", fill: "#64748b", "font-size": 10, "font-family": font });
-      lt3.textContent = omittedAborted + " aborted run" + (omittedAborted > 1 ? "s" : "") + " omitted from scale";
+      var lt3 = svgEl("text", {
+        x: M.left + PW, y: legY, "text-anchor": "end",
+        fill: "#5c6164", "font-size": 9.5, "font-weight": 700,
+        "font-family": font, "letter-spacing": "0.04em"
+      });
+      lt3.textContent = omittedAborted + " ABORTED RUN" + (omittedAborted > 1 ? "S" : "") + " OMITTED FROM SCALE";
       svg.appendChild(lt3);
     }
 
     var n = Math.max(1, visibleRuns.length);
     var slotW = PW / n;
-    var barW = Math.min(28, Math.max(8, slotW * 0.3));
+    var barW = Math.min(28, Math.max(8, slotW * 0.28));
     var y0 = yScale(0);
 
     visibleRuns.forEach(function(r, idx) {
@@ -1370,27 +1923,34 @@ details.card[open] summary .summary-label::before {
       var hasManual = r.manual_end_mm !== null;
       var robX = hasManual ? (cx - barW - 2) : (cx - barW / 2);
       var robY = yScale(r.robot_end_mm);
-      var robBar = svgEl("rect", {
+      svg.appendChild(svgEl("rect", {
         x: robX, y: Math.min(y0, robY), width: barW, height: Math.max(2, Math.abs(robY - y0)),
-        fill: "#2563eb", rx: 2, opacity: 0.9
-      });
-      svg.appendChild(robBar);
+        fill: "#141617", stroke: "#141617", "stroke-width": 1
+      }));
 
       if (hasManual) {
         var manY = yScale(r.manual_end_mm);
-        var manBar = svgEl("rect", {
+        svg.appendChild(svgEl("rect", {
           x: cx + 2, y: Math.min(y0, manY), width: barW, height: Math.max(2, Math.abs(manY - y0)),
-          fill: "#ea580c", rx: 2, opacity: 0.9
-        });
-        svg.appendChild(manBar);
+          fill: "url(#" + hatchId + ")", stroke: "#141617", "stroke-width": 1.5
+        }));
       }
 
+      var isSel = r.run_id === state.selectedId;
       var label = svgEl("text", {
-        x: cx, y: M.top + PH + 16, "text-anchor": "middle",
-        fill: "#334155", "font-size": 11, "font-family": font
+        x: cx, y: M.top + PH + 17, "text-anchor": "middle",
+        fill: isSel ? "#141617" : "#3a3e40",
+        "font-size": 10.5, "font-weight": isSel ? 800 : 500, "font-family": font
       });
       label.textContent = r.run_id.length > 10 ? r.run_id.slice(0, 9) + "…" : r.run_id;
       svg.appendChild(label);
+
+      if (isSel) {
+        svg.appendChild(svgEl("line", {
+          x1: cx - 22, x2: cx + 22, y1: M.top + PH + 22, y2: M.top + PH + 22,
+          stroke: "#141617", "stroke-width": 2
+        }));
+      }
 
       var hit = svgEl("rect", {
         x: M.left + slotW * idx, y: M.top, width: slotW, height: PH,
@@ -1398,11 +1958,11 @@ details.card[open] summary .summary-label::before {
       });
       hit.addEventListener("mousemove", function(ev) {
         var rows = [
-          '<div class="tooltip-row"><span>Robot end</span><span>' + fmtNum(r.robot_end_mm, 1, true) + ' mm</span></div>'
+          '<div class="tooltip-row"><span>ROBOT END</span><span>' + fmtNum(r.robot_end_mm, 1, true) + ' mm</span></div>'
         ];
         if (hasManual) {
-          rows.push('<div class="tooltip-row"><span>Manual end</span><span>' + fmtNum(r.manual_end_mm, 1, true) + ' mm</span></div>');
-          rows.push('<div class="tooltip-row"><span>Odo error</span><span>' + fmtNum(r.odometry_error_mm, 1, true) + ' mm</span></div>');
+          rows.push('<div class="tooltip-row"><span>MANUAL END</span><span>' + fmtNum(r.manual_end_mm, 1, true) + ' mm</span></div>');
+          rows.push('<div class="tooltip-row"><span>ODO ERROR</span><span>' + fmtNum(r.odometry_error_mm, 1, true) + ' mm</span></div>');
         }
         tooltipEl.innerHTML = '<div class="tooltip-title">' + escHtml(r.run_id) + '</div>' + rows.join("");
         tooltipEl.style.display = "block";
@@ -1415,9 +1975,10 @@ details.card[open] summary .summary-label::before {
     var yTitle = svgEl("text", {
       x: 15, y: M.top + PH / 2, "text-anchor": "middle",
       transform: "rotate(-90 15 " + (M.top + PH / 2) + ")",
-      fill: "#334155", "font-size": 12, "font-weight": 600, "font-family": "system-ui, sans-serif"
+      fill: "#141617", "font-size": 10.5, "font-weight": 700,
+      "font-family": font, "letter-spacing": "0.07em"
     });
-    yTitle.textContent = "Offset from finish (mm)";
+    yTitle.textContent = "OFFSET FROM FINISH (MM)";
     svg.appendChild(yTitle);
 
     container.innerHTML = "";
@@ -1432,8 +1993,24 @@ details.card[open] summary .summary-label::before {
     var xLabel = isDist ? "Distance (m)" : "Time (s)";
     var fmtX = isDist ? function(v) { return v.toFixed(2) + " m"; } : function(v) { return v.toFixed(2) + " s"; };
     var distMarkers = isDist ? [
-      { x: cfg.target_dist_mm / 1000, label: (cfg.target_dist_mm / 1000).toFixed(2) + "m cutoff", color: "#d97706", side: "left" },
-      { x: cfg.track_length_mm / 1000, label: (cfg.track_length_mm / 1000).toFixed(1) + "m finish", color: "#059669", side: "right" }
+      {
+        x: cfg.target_dist_mm / 1000,
+        label: (cfg.target_dist_mm / 1000).toFixed(2) + "M CUTOFF",
+        stroke: "#4b5054",
+        dash: "5 3",
+        width: 1.3,
+        side: "left",
+        inverted: false
+      },
+      {
+        x: cfg.track_length_mm / 1000,
+        label: (cfg.track_length_mm / 1000).toFixed(1) + "M FINISH",
+        stroke: "#141617",
+        dash: "8 3",
+        width: 1.5,
+        side: "right",
+        inverted: true
+      }
     ] : [];
 
     var chartSpecs = [
@@ -1448,6 +2025,7 @@ details.card[open] summary .summary-label::before {
           fmtX: fmtX,
           fmtY: function(v) { return v.toFixed(2) + " m/s"; },
           yMinFixed: 0,
+          yHeadroom: 0.16,
           vLines: distMarkers
         }
       },
@@ -1461,11 +2039,15 @@ details.card[open] summary .summary-label::before {
           yLabel: "line_pos",
           fmtX: fmtX,
           fmtY: function(v) { return Math.round(v) + " units"; },
-          includeY: [-cfg.coast_drift_thresh - 50, cfg.coast_drift_thresh + 50],
-          bands: [{ y0: -cfg.line_centered_thresh, y1: cfg.line_centered_thresh, fill: "#22c55e", opacity: 0.14 }],
+          includeY: [-cfg.coast_drift_thresh - 60, cfg.coast_drift_thresh + 60],
+          bands: [{
+            y0: -cfg.line_centered_thresh,
+            y1: cfg.line_centered_thresh,
+            label: "±" + cfg.line_centered_thresh + " CENTERED"
+          }],
           hLines: [
-            { y: cfg.coast_drift_thresh, label: "+" + cfg.coast_drift_thresh + " nudge", color: "#ea580c" },
-            { y: -cfg.coast_drift_thresh, label: "-" + cfg.coast_drift_thresh + " nudge", color: "#ea580c" }
+            { y: cfg.coast_drift_thresh, label: "+" + cfg.coast_drift_thresh + " NUDGE", stroke: "#555a5e", dash: "2 3" },
+            { y: -cfg.coast_drift_thresh, label: "-" + cfg.coast_drift_thresh + " NUDGE", stroke: "#555a5e", dash: "2 3", below: true }
           ],
           vLines: distMarkers
         }
@@ -1480,10 +2062,10 @@ details.card[open] summary .summary-label::before {
           yLabel: "PD Steer (% duty)",
           fmtX: fmtX,
           fmtY: function(v) { return v.toFixed(1) + "%"; },
-          includeY: [-cfg.steer_max_pct - 2, cfg.steer_max_pct + 2],
+          includeY: [-cfg.steer_max_pct - 4, cfg.steer_max_pct + 4],
           hLines: [
-            { y: cfg.steer_max_pct, label: "+" + cfg.steer_max_pct + "% sat", color: "#dc2626" },
-            { y: -cfg.steer_max_pct, label: "-" + cfg.steer_max_pct + "% sat", color: "#dc2626" }
+            { y: cfg.steer_max_pct, label: "+" + cfg.steer_max_pct + "% SAT", stroke: "#555a5e", dash: "2 3" },
+            { y: -cfg.steer_max_pct, label: "-" + cfg.steer_max_pct + "% SAT", stroke: "#555a5e", dash: "2 3", below: true }
           ],
           vLines: distMarkers
         }
@@ -1513,10 +2095,25 @@ details.card[open] summary .summary-label::before {
           fmtX: function(v) { return v.toFixed(2) + " s"; },
           fmtY: function(v) { return v.toFixed(3) + " m"; },
           yMinFixed: 0,
-          includeY: [cfg.track_length_mm / 1000],
+          includeY: [cfg.track_length_mm / 1000 + 0.6],
           hLines: [
-            { y: cfg.target_dist_mm / 1000, label: (cfg.target_dist_mm / 1000).toFixed(2) + "m cutoff", color: "#d97706", below: true },
-            { y: cfg.track_length_mm / 1000, label: (cfg.track_length_mm / 1000).toFixed(1) + "m finish", color: "#059669" }
+            {
+              y: cfg.target_dist_mm / 1000,
+              label: (cfg.target_dist_mm / 1000).toFixed(2) + "M CUTOFF",
+              stroke: "#4b5054",
+              dash: "5 3",
+              width: 1.3,
+              below: true,
+              inverted: false
+            },
+            {
+              y: cfg.track_length_mm / 1000,
+              label: (cfg.track_length_mm / 1000).toFixed(1) + "M FINISH",
+              stroke: "#141617",
+              dash: "8 3",
+              width: 1.5,
+              inverted: true
+            }
           ]
         }
       },
@@ -1549,9 +2146,11 @@ details.card[open] summary .summary-label::before {
       var visible = getVisibleRuns();
       legend.innerHTML = visible.length
         ? visible.map(function(r) {
-            return '<span class="legend-item"><span class="series-dot" style="background:' + colorMap[r.run_id] + '"></span>' + escHtml(r.run_id) + '</span>';
+            var selCls = r.run_id === state.selectedId ? " selected" : "";
+            var st = styleMap[r.run_id] || SERIES_STYLES[0];
+            return '<span class="legend-item' + selCls + '">' + renderSeriesSwatchHtml(st, false) + escHtml(r.run_id) + '</span>';
           }).join("")
-        : '<span style="color:var(--muted);font-size:12px">No runs selected</span>';
+        : '<span style="color:var(--muted);font-family:var(--mono);font-size:11px;text-transform:uppercase">NO RUNS SELECTED</span>';
     }
   }
 
@@ -1561,34 +2160,39 @@ details.card[open] summary .summary-label::before {
     if (!box || !heading) return;
     var run = DATA.runs.find(function(r) { return r.run_id === state.selectedId; }) || DATA.runs[0];
     if (!run) {
-      heading.textContent = "Run Inspector";
+      heading.textContent = "▶ RUN INSPECTOR // NO SPECIMEN";
       box.innerHTML = "<p>Select a run from the table above.</p>";
       return;
     }
-    heading.innerHTML = "Run Inspector: <code>" + escHtml(run.run_id) + '</code> <span class="badge badge-' + run.status + '">' + escHtml(run.status) + "</span>";
+    var st = styleMap[run.run_id] || SERIES_STYLES[0];
+    heading.innerHTML =
+      "▶ RUN INSPECTOR // " +
+      renderSeriesSwatchHtml(st, false) +
+      "<span>" + escHtml(run.run_id) + "</span>" +
+      ' <span class="badge badge-' + run.status + '">' + escHtml(run.status) + "</span>";
     function kv(k, v) {
       return '<div class="kv-row"><span class="kv-key">' + escHtml(k) + '</span><span class="kv-val">' + escHtml(v) + "</span></div>";
     }
     box.innerHTML =
       '<div class="inspector-grid">' +
-        '<div class="inspector-group"><h4>Timing &amp; Speed</h4>' +
+        '<div class="inspector-group"><h4>01 // TIMING &amp; SPEED</h4><div class="inspector-rows">' +
           kv("10 m finish time", run.finish_time_ms !== null ? (run.finish_time_ms / 1000).toFixed(3) + " s" : "short") +
           kv("Active / logged", (run.active_time_ms / 1000).toFixed(2) + " s / " + (run.logged_time_ms / 1000).toFixed(2) + " s") +
           kv("Drive / coast time", (run.drive_time_ms / 1000).toFixed(2) + " s / " + (run.coast_time_ms / 1000).toFixed(2) + " s") +
           kv("Peak speed", (run.peak_speed_mm_s / 1000).toFixed(2) + " m/s @ " + (run.peak_speed_t_ms / 1000).toFixed(2) + " s") +
           kv("Avg / drive speed", (run.avg_speed_mm_s / 1000).toFixed(2) + " / " + (run.avg_drive_speed_mm_s / 1000).toFixed(2) + " m/s") +
           kv("90% rise time", run.rise_time_90_ms !== null ? run.rise_time_90_ms.toFixed(0) + " ms" : "-") +
-          kv("Peak accel / coast decel", run.peak_accel_m_s2.toFixed(2) + " / " + (run.coast_decel_m_s2 !== null ? run.coast_decel_m_s2.toFixed(2) : "-") + " m/s²") +
-        "</div>" +
-        '<div class="inspector-group"><h4>Distance &amp; Odometry</h4>' +
+          kv("Peak accel / decel", run.peak_accel_m_s2.toFixed(2) + " / " + (run.coast_decel_m_s2 !== null ? run.coast_decel_m_s2.toFixed(2) : "-") + " m/s²") +
+        "</div></div>" +
+        '<div class="inspector-group"><h4>02 // DISTANCE &amp; ODOMETRY</h4><div class="inspector-rows">' +
           kv("Total distance", run.total_distance_mm.toFixed(1) + " mm") +
           kv("Drive / coast dist", run.drive_distance_mm.toFixed(0) + " / " + run.coast_distance_mm.toFixed(0) + " mm") +
           kv("Robot end offset", fmtNum(run.robot_end_mm, 1, true) + " mm") +
           kv("Manual end offset", run.manual_end_mm !== null ? fmtNum(run.manual_end_mm, 1, true) + " mm" : "-") +
           kv("Odometry error", run.odometry_error_mm !== null ? fmtNum(run.odometry_error_mm, 1, true) + " mm" : "-") +
           kv("Effective slip", run.effective_slip_pct !== null ? fmtNum(run.effective_slip_pct, 2, true) + "%" : "-") +
-        "</div>" +
-        '<div class="inspector-group"><h4>Line &amp; Steering</h4>' +
+        "</div></div>" +
+        '<div class="inspector-group"><h4>03 // LINE &amp; STEERING</h4><div class="inspector-rows">' +
           kv("Line RMS / bias", run.line_rms.toFixed(1) + " / " + fmtNum(run.line_mean_bias, 1, true)) +
           kv("Max |line_pos|", String(run.line_max_abs)) +
           kv("Centered (<200)", run.line_centered_pct.toFixed(1) + "%") +
@@ -1596,15 +2200,15 @@ details.card[open] summary .summary-label::before {
           kv("Steer RMS / max", run.steer_rms_pct.toFixed(1) + "% / " + run.steer_max_pct.toFixed(1) + "%") +
           kv("Steer saturation", run.steer_sat_pct.toFixed(1) + "%") +
           kv("Steer reversals", run.steer_reversals_per_s.toFixed(2) + " /s") +
-        "</div>" +
-        '<div class="inspector-group"><h4>Encoders, Light &amp; Meta</h4>' +
+        "</div></div>" +
+        '<div class="inspector-group"><h4>04 // ENCODERS, LIGHT &amp; META</h4><div class="inspector-rows">' +
           kv("Final enc1 / enc2", run.final_enc1 + " / " + run.final_enc2) +
           kv("Wheel diff", fmtNum(run.wheel_diff_mm, 1, true) + " mm (" + fmtNum(run.wheel_diff_pct, 2, true) + "%)") +
           kv("Logged samples", run.sample_count + " / " + DATA.config.log_max_samples) +
-          kv("Light start / min / max", run.light_start + " / " + run.light_min + " / " + run.light_max) +
+          kv("Light start/min/max", run.light_start + " / " + run.light_min + " / " + run.light_max) +
           kv("Captured / port", (run.captured_at || "-") + " / " + (run.port || "-")) +
           kv("Notes", run.notes || "-") +
-        "</div>" +
+        "</div></div>" +
       "</div>";
   }
 
@@ -1616,10 +2220,11 @@ details.card[open] summary .summary-label::before {
       var checked = state.visibleIds.has(r.run_id) ? "checked" : "";
       var selClass = r.run_id === state.selectedId ? "selected" : "";
       var t10 = r.finish_time_ms !== null ? (r.finish_time_ms / 1000).toFixed(3) : "-";
+      var st = styleMap[r.run_id] || SERIES_STYLES[0];
       return (
         '<tr class="' + selClass + '" data-run="' + escHtml(r.run_id) + '">' +
           '<td><input type="checkbox" class="run-toggle" data-run="' + escHtml(r.run_id) + '" ' + checked + '></td>' +
-          '<td><span class="series-dot" style="background:' + colorMap[r.run_id] + '"></span><strong>' + escHtml(r.run_id) + '</strong></td>' +
+          '<td><span class="run-cell">' + renderSeriesSwatchHtml(st, false) + '<span>' + escHtml(r.run_id) + '</span></span></td>' +
           '<td><span class="badge badge-' + r.status + '">' + escHtml(r.status) + '</span></td>' +
           '<td class="num">' + t10 + '</td>' +
           '<td class="num">' + (r.peak_speed_mm_s / 1000).toFixed(2) + '</td>' +
@@ -1660,7 +2265,7 @@ details.card[open] summary .summary-label::before {
 
     if (DATA.warnings.length) {
       htmlParts.push(
-        '<section class="warnings-banner"><strong>Parse warnings (' + DATA.warnings.length + '):</strong><ul>' +
+        '<section class="warnings-banner frame"><div class="warnings-title">▶ PARSE WARNINGS (' + DATA.warnings.length + ')</div><ul>' +
         DATA.warnings.map(function(w) {
           return "<li><code>" + escHtml(w.file) + "</code>: " + escHtml(w.reason) + "</li>";
         }).join("") +
@@ -1671,10 +2276,10 @@ details.card[open] summary .summary-label::before {
     if (!DATA.runs.length) {
       document.getElementById("header-actions").style.display = "none";
       htmlParts.push(
-        '<section class="card empty-state">' +
+        '<section class="card frame empty-state">' +
           '<h2>No telemetry runs found yet</h2>' +
           '<p>Capture a run directly from the Tachyon robot over USB serial or drop raw <code>.txt</code> dumps into <code>data/runs/</code>, then rerun analysis.</p>' +
-          '<pre>python tools/photofinish.py capture --rebuild\npython tools/photofinish.py analyze data/runs --open</pre>' +
+          '<pre>python tools/photofinish.py capture --rebuild\npython tools/photofinish.py analyze data/runs</pre>' +
         "</section>"
       );
       app.innerHTML = htmlParts.join("");
@@ -1684,36 +2289,36 @@ details.card[open] summary .summary-label::before {
     var s = DATA.summary;
     var cfg = DATA.config;
     var bestVal = s.best_finish ? (s.best_finish.finish_time_ms / 1000).toFixed(3) + " s" : "-";
-    var bestSub = s.best_finish ? ("Fastest: " + s.best_finish.run_id) : "No run reached 10.0 m";
+    var bestSub = s.best_finish ? ("FASTEST // " + s.best_finish.run_id) : "NO RUN REACHED 10.0M";
     var offsetPrimary = s.manual_end_mm
       ? (fmtStats(s.manual_end_mm, 1, 0, true) + " mm")
       : (fmtStats(s.robot_end_mm, 1, 0, true) + " mm");
     var offsetSub = s.manual_end_mm
-      ? ("Manual (" + s.manual_end_mm.count + ") | Robot: " + fmtStats(s.robot_end_mm, 1, 0, true) + " mm")
-      : "Robot odometry (add manual.csv for tape)";
+      ? ("MANUAL (" + s.manual_end_mm.count + ") // ROBOT " + fmtStats(s.robot_end_mm, 1, 0, true) + " mm")
+      : "ROBOT ODOMETRY (ADD MANUAL.CSV)";
     var calVal = s.recommended_target_dist_mm !== null ? (s.recommended_target_dist_mm + " mm") : "-";
     var calDelta = s.recommended_target_dist_mm !== null ? (s.recommended_target_dist_mm - cfg.target_dist_mm) : 0;
-    var calSub = s.recommended_target_dist_mm !== null
-      ? ("Now " + cfg.target_dist_mm + " mm (" + (calDelta >= 0 ? "+" : "") + calDelta + " mm, " + s.recommendation_basis + ")")
-      : "No completed runs";
+    var calSubHtml = s.recommended_target_dist_mm !== null
+      ? ('<span class="delta-badge">' + (calDelta >= 0 ? "+" : "") + calDelta + ' MM</span><span>NOW ' + cfg.target_dist_mm + ' // ' + escHtml(String(s.recommendation_basis).toUpperCase()) + '</span>')
+      : "NO COMPLETED RUNS";
 
     htmlParts.push(
-      '<section class="kpi-grid">' +
-        '<div class="kpi-card"><div class="kpi-label">Runs</div><div class="kpi-value">' + s.completed_runs + ' / ' + s.total_runs + '</div><div class="kpi-sub">Completed (' + s.aborted_runs + ' aborted, ' + s.truncated_runs + ' truncated)</div></div>' +
-        '<div class="kpi-card"><div class="kpi-label">Best 10 m Time</div><div class="kpi-value">' + escHtml(bestVal) + '</div><div class="kpi-sub">' + escHtml(bestSub) + '</div></div>' +
-        '<div class="kpi-card"><div class="kpi-label">Mean Stop Offset</div><div class="kpi-value">' + escHtml(offsetPrimary) + '</div><div class="kpi-sub">' + escHtml(offsetSub) + '</div></div>' +
-        '<div class="kpi-card"><div class="kpi-label">Mean Line RMS</div><div class="kpi-value">' + escHtml(fmtStats(s.line_rms, 1, 0, false)) + '</div><div class="kpi-sub">Peak speed: ' + escHtml(fmtStats(s.peak_speed_mm_s, 0.001, 2, false)) + ' m/s</div></div>' +
-        '<div class="kpi-card"><div class="kpi-label">Calibration Hint (TARGET_DIST_MM)</div><div class="kpi-value">' + escHtml(calVal) + '</div><div class="kpi-sub">' + escHtml(calSub) + '</div></div>' +
+      '<section class="kpi-strip frame">' +
+        '<div class="kpi-cell"><div class="kpi-label">01 // RUNS</div><div class="kpi-value">' + s.completed_runs + ' / ' + s.total_runs + '</div><div class="kpi-sub">' + s.aborted_runs + ' ABORTED // ' + s.truncated_runs + ' TRUNCATED</div></div>' +
+        '<div class="kpi-cell"><div class="kpi-label">02 // BEST 10M</div><div class="kpi-value">' + escHtml(bestVal) + '</div><div class="kpi-sub">' + escHtml(bestSub) + '</div></div>' +
+        '<div class="kpi-cell"><div class="kpi-label">03 // STOP OFFSET</div><div class="kpi-value">' + escHtml(offsetPrimary) + '</div><div class="kpi-sub">' + escHtml(offsetSub) + '</div></div>' +
+        '<div class="kpi-cell"><div class="kpi-label">04 // LINE RMS</div><div class="kpi-value">' + escHtml(fmtStats(s.line_rms, 1, 0, false)) + '</div><div class="kpi-sub">PEAK ' + escHtml(fmtStats(s.peak_speed_mm_s, 0.001, 2, false)) + ' M/S</div></div>' +
+        '<div class="kpi-cell"><div class="kpi-label">05 // TARGET_DIST_MM</div><div class="kpi-value">' + escHtml(calVal) + '</div><div class="kpi-sub">' + calSubHtml + '</div></div>' +
       "</section>"
     );
 
     htmlParts.push(
-      '<section class="card">' +
-        '<div class="card-header"><h2>Run Comparison</h2>' +
+      '<section class="card frame">' +
+        '<div class="card-header"><h2>▶ RUN COMPARISON // MULTI-TRIAL MATRIX</h2>' +
           '<div class="controls-bar">' +
             '<button type="button" class="btn-light active" data-filter="all">All</button>' +
             '<button type="button" class="btn-light" data-filter="completed">Completed</button>' +
-            '<input type="search" class="input-search" id="run-search" placeholder="Filter run or notes...">' +
+            '<input type="search" class="input-search" id="run-search" placeholder="FILTER RUN / NOTES...">' +
             '<button type="button" class="btn-light" id="btn-sel-all">Select All</button>' +
             '<button type="button" class="btn-light" id="btn-sel-none">None</button>' +
           '</div>' +
@@ -1722,15 +2327,15 @@ details.card[open] summary .summary-label::before {
           '<th>Show</th>' +
           '<th data-sort="run_id">Run</th>' +
           '<th data-sort="status">Status</th>' +
-          '<th class="num" data-sort="finish_time_ms">10 m (s)</th>' +
+          '<th class="num" data-sort="finish_time_ms">10m (s)</th>' +
           '<th class="num" data-sort="peak_speed_mm_s">Peak (m/s)</th>' +
           '<th class="num" data-sort="total_distance_mm">Dist (mm)</th>' +
           '<th class="num" data-sort="coast_distance_mm">Coast (mm)</th>' +
-          '<th class="num" data-sort="robot_end_mm">Robot End (mm)</th>' +
-          '<th class="num" data-sort="manual_end_mm">Manual End (mm)</th>' +
-          '<th class="num" data-sort="odometry_error_mm">Odo Err (mm)</th>' +
+          '<th class="num" data-sort="robot_end_mm">Robot (mm)</th>' +
+          '<th class="num" data-sort="manual_end_mm">Manual (mm)</th>' +
+          '<th class="num" data-sort="odometry_error_mm">Odo Err</th>' +
           '<th class="num" data-sort="line_rms">Line RMS</th>' +
-          '<th class="num" data-sort="wheel_diff_mm">Wheel Diff (mm)</th>' +
+          '<th class="num" data-sort="wheel_diff_mm">Wheel Diff</th>' +
           '<th data-sort="notes">Notes</th>' +
         '</tr></thead><tbody id="runs-tbody"></tbody></table></div>' +
       "</section>"
@@ -1738,7 +2343,7 @@ details.card[open] summary .summary-label::before {
 
     function chartCard(title, divId, filename) {
       return (
-        '<div class="card">' +
+        '<div class="card frame">' +
           '<div class="card-header"><h3>' + escHtml(title) + '</h3>' +
             '<button type="button" class="btn-light svg-dl" data-chart="' + divId + '" data-file="' + filename + '">Download SVG</button>' +
           '</div>' +
@@ -1748,9 +2353,9 @@ details.card[open] summary .summary-label::before {
     }
 
     htmlParts.push(
-      '<section class="charts-toolbar">' +
+      '<section class="charts-toolbar frame">' +
         '<div class="controls-bar">' +
-          '<span style="font-weight:700;font-size:13px">Trajectory X-Axis:</span>' +
+          '<span class="toolbar-label">▶ X-AXIS //</span>' +
           '<button type="button" class="btn-light active" data-xmode="dist">Distance (m)</button>' +
           '<button type="button" class="btn-light" data-xmode="time">Time (s)</button>' +
         '</div>' +
@@ -1760,18 +2365,18 @@ details.card[open] summary .summary-label::before {
 
     htmlParts.push(
       '<section class="charts-grid">' +
-        chartCard("Speed Profile (m/s)", "chart-speed", "speed_profile.svg") +
-        chartCard("Central Line Deviation (line_pos)", "chart-line", "line_deviation.svg") +
-        chartCard("PD Steering Effort (% duty)", "chart-steer", "pd_steering.svg") +
-        chartCard("Wheel Differential (enc1 - enc2, mm)", "chart-wheel", "wheel_differential.svg") +
-        chartCard("End-of-Track Stop Accuracy (mm from 10.0 m)", "chart-stop", "stop_accuracy.svg") +
-        chartCard("Distance vs. Time (m)", "chart-dist-time", "distance_vs_time.svg") +
+        chartCard("▶ 01 // SPEED PROFILE (M/S)", "chart-speed", "speed_profile.svg") +
+        chartCard("▶ 02 // CENTRAL LINE DEVIATION (LINE_POS)", "chart-line", "line_deviation.svg") +
+        chartCard("▶ 03 // PD STEERING EFFORT (% DUTY)", "chart-steer", "pd_steering.svg") +
+        chartCard("▶ 04 // WHEEL DIFFERENTIAL (ENC1 - ENC2, MM)", "chart-wheel", "wheel_differential.svg") +
+        chartCard("▶ 05 // END-OF-TRACK STOP ACCURACY (MM FROM 10.0M)", "chart-stop", "stop_accuracy.svg") +
+        chartCard("▶ 06 // DISTANCE VS. TIME (M)", "chart-dist-time", "distance_vs_time.svg") +
       "</section>"
     );
 
     htmlParts.push(
-      '<details class="card">' +
-        '<summary><span class="summary-label">Start-Light Sensor (light ADC)</span>' +
+      '<details class="card frame">' +
+        '<summary><span class="summary-label">07 // Start-Light Sensor (light ADC)</span>' +
           '<button type="button" class="btn-light svg-dl" data-chart="chart-light" data-file="start_light.svg">Download SVG</button>' +
         '</summary>' +
         '<div class="chart-wrap" id="chart-light"></div>' +
@@ -1779,8 +2384,8 @@ details.card[open] summary .summary-label::before {
     );
 
     htmlParts.push(
-      '<section class="card">' +
-        '<div class="card-header"><h2 id="inspector-title">Run Inspector</h2></div>' +
+      '<section class="card frame">' +
+        '<div class="card-header"><h2 id="inspector-title">▶ RUN INSPECTOR</h2></div>' +
         '<div class="card-body" id="inspector-body"></div>' +
       "</section>"
     );

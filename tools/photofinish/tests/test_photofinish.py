@@ -7,8 +7,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 _TOOLS_DIR = Path(__file__).resolve().parents[2]
 if str(_TOOLS_DIR) not in sys.path:
@@ -28,6 +29,7 @@ from photofinish.models import (
 from photofinish.parser import load_runs_dir, parse_run_file, write_manual_template
 from photofinish.report import format_terminal_report, render_html_report, write_summary_csv
 from photofinish.serial_capture import (
+    CaptureResult,
     CaptureState,
     extract_dump_from_lines,
     next_run_path,
@@ -428,7 +430,7 @@ class TestReportAndCliEndToEnd(unittest.TestCase):
             out_html = Path(tmp) / "dashboard.html"
             out_csv = runs_dir / "summary.csv"
             buf2 = io.StringIO()
-            with redirect_stdout(buf2):
+            with mock.patch("photofinish.cli.webbrowser.open") as mock_open, redirect_stdout(buf2):
                 rc2 = cli_main([
                     "analyze",
                     str(runs_dir),
@@ -438,6 +440,7 @@ class TestReportAndCliEndToEnd(unittest.TestCase):
                     str(out_csv),
                 ])
             self.assertEqual(rc2, 0)
+            mock_open.assert_called_once_with(out_html.resolve().as_uri())
             terminal_out = buf2.getvalue()
             self.assertIn("run_001", terminal_out)
             self.assertIn("run_002", terminal_out)
@@ -494,6 +497,123 @@ class TestReportAndCliEndToEnd(unittest.TestCase):
 
             csv_path = write_summary_csv([], runs_dir / "empty_summary.csv")
             self.assertTrue(csv_path.is_file())
+
+    def test_analyze_opens_report_by_default_and_respects_opt_out_flags(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            runs_dir = Path(tmp) / "runs"
+            runs_dir.mkdir()
+            (runs_dir / "run_001.txt").write_text(
+                "\n".join([CSV_HEADER, *_make_completed_rows()]) + "\n",
+                encoding="utf-8",
+            )
+            default_html = runs_dir / "report.html"
+
+            with mock.patch("photofinish.cli.webbrowser.open") as mock_open, redirect_stdout(io.StringIO()):
+                rc = cli_main(["analyze", str(runs_dir)])
+            self.assertEqual(rc, 0)
+            self.assertTrue(default_html.is_file())
+            mock_open.assert_called_once_with(default_html.resolve().as_uri())
+
+            with mock.patch("photofinish.cli.webbrowser.open") as mock_open, redirect_stdout(io.StringIO()):
+                rc_open = cli_main(["analyze", str(runs_dir), "--open"])
+            self.assertEqual(rc_open, 0)
+            mock_open.assert_called_once_with(default_html.resolve().as_uri())
+
+            default_html.unlink()
+            with mock.patch("photofinish.cli.webbrowser.open") as mock_open, redirect_stdout(io.StringIO()):
+                rc_no_open = cli_main(["analyze", str(runs_dir), "--no-open"])
+            self.assertEqual(rc_no_open, 0)
+            self.assertTrue(default_html.is_file())
+            mock_open.assert_not_called()
+
+            default_html.unlink()
+            with mock.patch("photofinish.cli.webbrowser.open") as mock_open, redirect_stdout(io.StringIO()):
+                rc_no_html = cli_main(["analyze", str(runs_dir), "--no-html"])
+            self.assertEqual(rc_no_html, 0)
+            self.assertFalse(default_html.exists())
+            mock_open.assert_not_called()
+
+    def test_capture_finishes_after_single_dump_and_rejects_loop(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            runs_dir = Path(tmp) / "runs"
+            dump = CaptureResult(
+                state=CaptureState.COMPLETE,
+                header=CSV_HEADER,
+                rows=tuple(_make_completed_rows()),
+            )
+
+            with (
+                mock.patch("photofinish.cli.capture_from_port", return_value=dump) as mock_capture,
+                mock.patch("photofinish.cli.webbrowser.open") as mock_open,
+                redirect_stdout(io.StringIO()),
+            ):
+                rc = cli_main([
+                    "capture",
+                    "--port",
+                    "/dev/ttyUSB0",
+                    "--runs-dir",
+                    str(runs_dir),
+                    "--no-prompt",
+                ])
+            self.assertEqual(rc, 0)
+            mock_capture.assert_called_once()
+            self.assertTrue((runs_dir / "run_001.txt").is_file())
+            mock_open.assert_not_called()
+
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+                cli_main(["capture", "--loop"])
+            self.assertNotEqual(ctx.exception.code, 0)
+
+    def test_capture_rebuild_opens_report_unless_no_open(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            runs_dir = Path(tmp) / "runs"
+            report_html = runs_dir / "report.html"
+            dump = CaptureResult(
+                state=CaptureState.COMPLETE,
+                header=CSV_HEADER,
+                rows=tuple(_make_completed_rows()),
+            )
+
+            with (
+                mock.patch("photofinish.cli.capture_from_port", return_value=dump) as mock_capture,
+                mock.patch("photofinish.cli.webbrowser.open") as mock_open,
+                redirect_stdout(io.StringIO()),
+            ):
+                rc = cli_main([
+                    "capture",
+                    "--port",
+                    "/dev/ttyUSB0",
+                    "--runs-dir",
+                    str(runs_dir),
+                    "--no-prompt",
+                    "--rebuild",
+                ])
+            self.assertEqual(rc, 0)
+            mock_capture.assert_called_once()
+            self.assertTrue(report_html.is_file())
+            mock_open.assert_called_once_with(report_html.resolve().as_uri())
+
+            report_html.unlink()
+            with (
+                mock.patch("photofinish.cli.capture_from_port", return_value=dump) as mock_capture2,
+                mock.patch("photofinish.cli.webbrowser.open") as mock_open2,
+                redirect_stdout(io.StringIO()),
+            ):
+                rc2 = cli_main([
+                    "capture",
+                    "--port",
+                    "/dev/ttyUSB0",
+                    "--runs-dir",
+                    str(runs_dir),
+                    "--no-prompt",
+                    "--rebuild",
+                    "--no-open",
+                ])
+            self.assertEqual(rc2, 0)
+            mock_capture2.assert_called_once()
+            self.assertTrue((runs_dir / "run_002.txt").is_file())
+            self.assertTrue(report_html.is_file())
+            mock_open2.assert_not_called()
 
 
 if __name__ == "__main__":

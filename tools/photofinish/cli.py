@@ -72,8 +72,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_analyze.add_argument(
         "--open",
-        action="store_true",
-        help="Open the generated HTML report in the default browser.",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Open the generated HTML report in the default browser (default: true).",
     )
     p_analyze.add_argument(
         "--track-mm",
@@ -122,20 +123,21 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Do not prompt interactively for manual_end_mm or notes after capture.",
     )
     p_capture.add_argument(
-        "--loop",
-        action="store_true",
-        help="Keep capturing consecutive dumps until Ctrl-C.",
-    )
-    p_capture.add_argument(
         "--timeout",
         type=_positive_float,
         default=30.0,
-        help="Seconds to wait for each dump before timing out (default: 30).",
+        help="Seconds to wait for a dump before timing out (default: 30).",
     )
     p_capture.add_argument(
         "--rebuild",
         action="store_true",
         help="Regenerate the terminal summary and HTML report after saving.",
+    )
+    p_capture.add_argument(
+        "--open",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Open the rebuilt HTML report in the default browser when --rebuild is set (default: true).",
     )
 
     p_init = subparsers.add_parser(
@@ -238,81 +240,67 @@ def _cmd_capture(args: argparse.Namespace) -> int:
 
     runs_dir: Path = args.runs_dir
     config = TrackConfig()
-    captured_count = 0
 
     try:
-        while True:
-            print(f"Listening on {port} at {args.baud} 8N1 (timeout {args.timeout:g}s)...")
-            result = capture_from_port(port, baud=args.baud, timeout_s=args.timeout)
+        print(f"Listening on {port} at {args.baud} 8N1 (timeout {args.timeout:g}s)...")
+        result = capture_from_port(port, baud=args.baud, timeout_s=args.timeout)
 
-            if result.state is CaptureState.NO_LOG_DATA:
-                print("Robot reported 'no log data'. Run a drag strip first.", file=sys.stderr)
-                if not args.loop:
-                    return 1
-                continue
+        if result.state is CaptureState.NO_LOG_DATA:
+            print("Robot reported 'no log data'. Run a drag strip first.", file=sys.stderr)
+            return 1
 
-            if result.state is not CaptureState.COMPLETE:
-                print(result.message or "Capture timed out.", file=sys.stderr)
-                if not args.loop:
-                    return 1
-                continue
+        if result.state is not CaptureState.COMPLETE:
+            print(result.message or "Capture timed out.", file=sys.stderr)
+            return 1
 
-            if args.name and not args.loop:
-                out_path = runs_dir / args.name
-            else:
-                out_path = next_run_path(runs_dir, prefix=args.prefix)
+        out_path = runs_dir / args.name if args.name else next_run_path(runs_dir, prefix=args.prefix)
 
-            manual_mm = args.manual_end_mm
-            notes = args.notes
-            if not args.no_prompt:
-                manual_mm, notes = _prompt_optional_metadata(manual_mm, notes)
+        manual_mm = args.manual_end_mm
+        notes = args.notes
+        if not args.no_prompt:
+            manual_mm, notes = _prompt_optional_metadata(manual_mm, notes)
 
-            meta = RunMetadata(
-                manual_end_mm=manual_mm,
-                notes=notes,
-                captured_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                port=port,
+        meta = RunMetadata(
+            manual_end_mm=manual_mm,
+            notes=notes,
+            captured_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            port=port,
+        )
+        save_captured_run(out_path, result.header, result.rows, meta)
+        print(f"Saved {len(result.rows)} samples to {out_path}")
+
+        parsed, warn = parse_run_file(out_path)
+        if parsed is not None:
+            metrics = analyze_run(parsed, config)
+            finish_s = (
+                f"{metrics.finish_time_ms / 1000.0:.3f} s"
+                if metrics.finish_time_ms is not None
+                else "short"
             )
-            save_captured_run(out_path, result.header, result.rows, meta)
-            captured_count += 1
-            print(f"Saved {len(result.rows)} samples to {out_path}")
+            print(
+                f"  status={metrics.status.value} | 10m={finish_s} | "
+                f"peak={metrics.peak_speed_mm_s / 1000.0:.2f} m/s | "
+                f"dist={metrics.total_distance_mm:.0f} mm (robot {metrics.robot_end_mm:+.0f} mm) | "
+                f"line_rms={metrics.line_rms:.0f}"
+            )
+        elif warn is not None:
+            print(f"  warning: {warn.reason}", file=sys.stderr)
 
-            parsed, warn = parse_run_file(out_path)
-            if parsed is not None:
-                metrics = analyze_run(parsed, config)
-                finish_s = (
-                    f"{metrics.finish_time_ms / 1000.0:.3f} s"
-                    if metrics.finish_time_ms is not None
-                    else "short"
-                )
-                print(
-                    f"  status={metrics.status.value} | 10m={finish_s} | "
-                    f"peak={metrics.peak_speed_mm_s / 1000.0:.2f} m/s | "
-                    f"dist={metrics.total_distance_mm:.0f} mm (robot {metrics.robot_end_mm:+.0f} mm) | "
-                    f"line_rms={metrics.line_rms:.0f}"
-                )
-            elif warn is not None:
-                print(f"  warning: {warn.reason}", file=sys.stderr)
-
-            if args.rebuild:
-                analyze_args = argparse.Namespace(
-                    runs_dir=str(runs_dir),
-                    out=None,
-                    csv=None,
-                    no_html=False,
-                    open=False,
-                    track_mm=config.track_length_mm,
-                    target_mm=config.target_dist_mm,
-                    wheel_circ_mm=config.wheel_circ_mm,
-                    wheel_cpr=config.wheel_cpr,
-                )
-                _cmd_analyze(analyze_args)
-
-            if not args.loop:
-                break
-            print("Ready for next dump (press Ctrl-C to stop)...")
+        if args.rebuild:
+            analyze_args = argparse.Namespace(
+                runs_dir=str(runs_dir),
+                out=None,
+                csv=None,
+                no_html=False,
+                open=args.open,
+                track_mm=config.track_length_mm,
+                target_mm=config.target_dist_mm,
+                wheel_circ_mm=config.wheel_circ_mm,
+                wheel_cpr=config.wheel_cpr,
+            )
+            _cmd_analyze(analyze_args)
     except KeyboardInterrupt:
-        print(f"\nStopped capture ({captured_count} run(s) saved).")
+        print("\nStopped capture.")
     except OSError as exc:
         print(f"Serial error on {port}: {exc}", file=sys.stderr)
         return 1
