@@ -81,7 +81,7 @@
 #define LAUNCH_RAMP_MS        200U
 #define WHEEL_CIRC_TENTHS_MM  2042UL
 #define WHEEL_CPR             338UL
-#define TARGET_DIST_MM        9150UL
+#define TARGET_DIST_MM        9170UL
 #define COAST_STOP_MS         250U
 #define COAST_TIMEOUT_MS      2500U
 #define LIGHT_AMBIENT_MS      200U
@@ -93,10 +93,10 @@
 #define LINE_DARK             100U
 #define LINE_LOST_SUM         250U
 #define CTRL_PERIOD_MS        5U
-#define STEER_KP              120L
-#define STEER_KD              240L
-#define STEER_D_TAU_TICKS     8L
-#define STEER_MAX             300L
+#define STEER_KP              100L
+#define STEER_KD              120L
+#define STEER_D_TAU_TICKS     10L
+#define STEER_MAX             160L
 #define STEER_SIGN            1L
 
 #define UART_UBRR             16U
