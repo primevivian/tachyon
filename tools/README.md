@@ -17,13 +17,13 @@ Run commands from the repository root. You can also run the script from any othe
 On Linux:
 
 ```bash
-python3 tools/photofinish.py analyze data/runs --open
+python3 tools/photofinish.py analyze data/runs
 ```
 
 On Windows (PowerShell or Command Prompt):
 
 ```powershell
-python tools\photofinish.py analyze data\runs --open
+python tools\photofinish.py analyze data\runs
 ```
 
 Passing a folder path directly runs `analyze`:
@@ -32,7 +32,7 @@ Passing a folder path directly runs `analyze`:
 python3 tools/photofinish.py data/runs
 ```
 
-When the command finishes, it prints the comparison table to your terminal and writes `data/runs/report.html`. Add `--open` to launch the report in your default browser.
+When the command finishes, it prints the comparison table to your terminal, writes `data/runs/report.html`, and opens the report in your default browser. Pass `--no-open` to skip launching the browser.
 
 ## Capture runs over USB serial
 
@@ -49,12 +49,12 @@ python3 tools/photofinish.py ports
 4. Start capture:
 
 ```bash
-python3 tools/photofinish.py capture --loop --rebuild
+python3 tools/photofinish.py capture --rebuild
 ```
 
 If your system has one serial port, `capture` selects it automatically. If multiple ports exist, pass `--port /dev/ttyUSB0` on Linux or `--port COM3` on Windows.
 
-After each dump completes, `capture` saves the telemetry to the next sequential filename in `data/runs/` (`run_001.txt`, `run_002.txt`, and so on). Unless you pass `--no-prompt`, it asks for an optional tape-measured stop offset in millimeters and a short note, writes both into the saved file header, prints a one-line run summary, and regenerates `report.html` when `--rebuild` is set. Press the robot button to dump again, or press `Ctrl-C` to exit `--loop`.
+When the dump completes, `capture` saves the telemetry to the next sequential filename in `data/runs/` (`run_001.txt`, `run_002.txt`, and so on) and exits. Unless you pass `--no-prompt`, it asks for an optional tape-measured stop offset in millimeters and a short note, writes both into the saved file header, and prints a one-line run summary. When `--rebuild` is set, it also regenerates `report.html` and opens the report in your default browser unless you pass `--no-open`.
 
 If Linux denies permission on `/dev/ttyUSB0`, add your user to the serial device group (`dialout` on Debian or Ubuntu, `uucp` on Arch) and log in again.
 
@@ -134,7 +134,7 @@ python3 tools/photofinish.py analyze [runs_dir] [options]
 | `--out PATH` | `<runs_dir>/report.html` | Output path for the HTML dashboard. |
 | `--csv PATH` | none | Write all per-run metrics to a summary CSV file. |
 | `--no-html` | off | Print the terminal summary without writing HTML. |
-| `--open` | off | Open the generated HTML report in the default browser. |
+| `--open` / `--no-open` | on | Open the generated HTML report in the default browser. Pass `--no-open` to skip. |
 | `--track-mm INT` | `10000` | Track length in millimeters. |
 | `--target-mm INT` | `9250` | Firmware drive cutoff `TARGET_DIST_MM` in millimeters. |
 | `--wheel-circ-mm FLOAT` | `204.2` | Wheel circumference in millimeters. |
@@ -152,13 +152,13 @@ python3 tools/photofinish.py capture [options]
 | `--baud INT` | `115200` | Serial baud rate. |
 | `--runs-dir DIR` | `data/runs` | Directory where captured run files are saved. |
 | `--prefix STR` | `run` | Filename prefix for auto-numbered logs (`run_001.txt`). |
-| `--name FILE` | auto | Explicit filename inside `--runs-dir` (single capture only). |
+| `--name FILE` | auto | Explicit filename inside `--runs-dir`. |
 | `--manual-end-mm FLOAT` | prompt | Signed tape-measured stop offset from track end in millimeters. |
 | `--notes TEXT` | prompt | Optional run notes written into the file header. |
 | `--no-prompt` | off | Skip interactive prompts for manual offset and notes. |
-| `--loop` | off | Stay listening for consecutive dumps until `Ctrl-C`. |
-| `--timeout FLOAT` | `30.0` | Seconds to wait for each dump before timing out. |
-| `--rebuild` | off | Regenerate the terminal table and `report.html` after each save. |
+| `--timeout FLOAT` | `30.0` | Seconds to wait for a dump before timing out. |
+| `--rebuild` | off | Regenerate the terminal table and `report.html` after saving. |
+| `--open` / `--no-open` | on | Open the rebuilt HTML report in the default browser when `--rebuild` is set. Pass `--no-open` to skip. |
 
 ### `init-manual`
 
